@@ -1,17 +1,12 @@
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
-import { DoorOpen, Flower2, Grip, Grid2x2, Heart, RotateCcw, RotateCw, TriangleAlert } from "lucide-react";
+import { DoorOpen, Flower2, Grip, Grid2x2, Heart, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ReactNode } from "react";
-import { PlantLegendMarker, PlantSvgMarker } from "./PlantMarker";
-import {
-  getBedPartnerConflicts,
-  getBedPartnerMatches,
-  plantCatalog,
-} from "../data/catalog";
+import { PlannerContextMenu } from "@/components/planner/PlannerContextMenu";
+import { PlannerToolbar } from "@/components/planner/PlannerToolbar";
+import type { PlannerContextMenuState } from "@/components/planner/types";
+import { PlantSvgMarker } from "./PlantMarker";
+import { getBedPartnerConflicts, getBedPartnerMatches } from "../data/catalog";
 import { getPlantCatalogItem } from "../data/catalog";
 import type { Balcony, Bed, Opening, PlantPlacement, Project, Rect } from "../types";
 import {
@@ -163,19 +158,9 @@ export function PlannerCanvas({
 }: PlannerCanvasProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const plannerRef = useRef<HTMLDivElement | null>(null);
-  const plantMenuRef = useRef<HTMLDivElement | null>(null);
   const [draftBed, setDraftBed] = useState<Rect | null>(null);
-  const [isPlantMenuOpen, setIsPlantMenuOpen] = useState(false);
-  const [plantSearch, setPlantSearch] = useState("");
   const [resizeBedId, setResizeBedId] = useState<string | null>(null);
-  const [contextMenu, setContextMenu] = useState<{
-    kind: "opening" | "bed" | "plant";
-    openingId?: string;
-    bedId?: string;
-    plantId?: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<PlannerContextMenuState | null>(null);
   const [hoverTooltip, setHoverTooltip] = useState<{
     content: ReactNode;
     x: number;
@@ -206,37 +191,6 @@ export function PlannerCanvas({
   const duplicatePlant = (catalogItemId: string, position?: { xCm: number; yCm: number }) => {
     addUnplacedPlant(catalogItemId, position);
   };
-  const getPlantRadiusCm = (catalogItemId: string | null) =>
-    getPlantCatalogItem(catalogItemId)?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
-
-  const normalizedPlantSearch = plantSearch.trim().toLowerCase();
-  const filteredFruitItems = useMemo(
-    () =>
-      plantCatalog.filter(
-        (item) =>
-          item.category === "fruit" &&
-          (!normalizedPlantSearch || item.name.toLowerCase().includes(normalizedPlantSearch)),
-      ),
-    [normalizedPlantSearch],
-  );
-  const filteredVegetableItems = useMemo(
-    () =>
-      plantCatalog.filter(
-        (item) =>
-          item.category === "vegetable" &&
-          (!normalizedPlantSearch || item.name.toLowerCase().includes(normalizedPlantSearch)),
-      ),
-    [normalizedPlantSearch],
-  );
-  const filteredHerbItems = useMemo(
-    () =>
-      plantCatalog.filter(
-        (item) =>
-          item.category === "herb" &&
-          (!normalizedPlantSearch || item.name.toLowerCase().includes(normalizedPlantSearch)),
-      ),
-    [normalizedPlantSearch],
-  );
 
   useEffect(() => {
     if (!contextMenu) {
@@ -247,21 +201,6 @@ export function PlannerCanvas({
     window.addEventListener("pointerdown", closeMenu);
     return () => window.removeEventListener("pointerdown", closeMenu);
   }, [contextMenu]);
-
-  useEffect(() => {
-    if (!isPlantMenuOpen) {
-      return;
-    }
-
-    const closeMenu = (event: PointerEvent) => {
-      if (!plantMenuRef.current?.contains(event.target as Node)) {
-        setIsPlantMenuOpen(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", closeMenu);
-    return () => window.removeEventListener("pointerdown", closeMenu);
-  }, [isPlantMenuOpen]);
 
   const toWorldPoint = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -454,7 +393,6 @@ export function PlannerCanvas({
     event: ReactPointerEvent<SVGGraphicsElement>,
     plant: PlantPlacement,
   ) => {
-    const plantRadiusCm = getPlantRadiusCm(plant.catalogItemId);
     event.preventDefault();
     event.stopPropagation();
     onBeginHistoryTransaction();
@@ -504,7 +442,6 @@ export function PlannerCanvas({
     sourceBed: Bed,
     plant: PlantPlacement,
   ) => {
-    const plantRadiusCm = getPlantRadiusCm(plant.catalogItemId);
     let currentBedId = sourceBed.id;
 
     event.preventDefault();
@@ -656,206 +593,18 @@ export function PlannerCanvas({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b bg-background px-4 py-3 md:px-6">
-        {!project.isSetupComplete ? (
-          <>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">Planungsfläche</h2>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Balkon {project.balcony.widthCm} x {project.balcony.depthCm} cm
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  className="h-8 w-8"
-                  variant="outline"
-                  type="button"
-                  onClick={onUndo}
-                  disabled={!canUndo}
-                  aria-label="Rückgängig"
-                  title="Rückgängig"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
-                <Button
-                  className="h-8 w-8"
-                  variant="outline"
-                  type="button"
-                  onClick={onRedo}
-                  disabled={!canRedo}
-                  aria-label="Wiederholen"
-                  title="Wiederholen"
-                >
-                  <RotateCw className="h-4 w-4" />
-                </Button>
-                <Button type="button" onClick={onCompleteSetup}>
-                  Planung starten
-                </Button>
-              </div>
-            </div>
-            <p className="mt-3 text-sm text-muted-foreground">
-              Nutze die kleinen Tür-Symbole an jeder Balkonkante, um Türen oder Fenster hinzuzufügen.
-              Ziehe ein Element zum Verschieben und öffne per Rechtsklick Typ- oder
-              Löschoptionen.
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="mt-3 grid gap-3 md:grid-cols-[180px_auto] md:items-end md:justify-between">
-              <div className="grid gap-2">
-                <div ref={plantMenuRef} className="relative">
-                  <button
-                    id="plant-item"
-                    type="button"
-                    className="flex h-8 w-full items-center justify-between rounded-lg border border-input bg-transparent px-2.5 text-left text-sm"
-                    onClick={() => {
-                      setIsPlantMenuOpen((open) => !open);
-                      setPlantSearch("");
-                    }}
-                  >
-                    <span
-                      className={cn("flex items-center gap-2 text-muted-foreground")}
-                    >
-                      <span>Pflanze hinzufügen</span>
-                    </span>
-                    <span className="text-muted-foreground">⌄</span>
-                  </button>
-                  {isPlantMenuOpen ? (
-                    <div className="absolute top-full left-0 z-20 mt-2 w-full min-w-[280px] rounded-lg border bg-popover p-2 shadow-md ring-1 ring-foreground/10">
-                      <input
-                        autoFocus
-                        type="text"
-                        value={plantSearch}
-                        onChange={(event) => setPlantSearch(event.target.value)}
-                        placeholder="Pflanzen suchen"
-                        className="mb-2 h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
-                      />
-                      <div className="max-h-72 space-y-2 overflow-y-auto">
-                        <div>
-                          <div className="px-1.5 py-1 text-xs text-muted-foreground">Obst</div>
-                          <div className="space-y-1">
-                            {filteredFruitItems.length > 0 ? (
-                              filteredFruitItems.map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                                  onClick={() => {
-                                    addUnplacedPlant(item.id);
-                                    setIsPlantMenuOpen(false);
-                                    setPlantSearch("");
-                                  }}
-                                >
-                                  <PlantLegendMarker item={item} />
-                                  <span>{item.name}</span>
-                                </button>
-                              ))
-                            ) : (
-                              <div className="px-2 py-1 text-sm text-muted-foreground">
-                                Kein Obst gefunden.
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="px-1.5 py-1 text-xs text-muted-foreground">
-                            Gemüse
-                          </div>
-                          <div className="space-y-1">
-                            {filteredVegetableItems.length > 0 ? (
-                              filteredVegetableItems.map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                                  onClick={() => {
-                                    addUnplacedPlant(item.id);
-                                    setIsPlantMenuOpen(false);
-                                    setPlantSearch("");
-                                  }}
-                                >
-                                  <PlantLegendMarker item={item} />
-                                  <span>{item.name}</span>
-                                </button>
-                              ))
-                            ) : (
-                              <div className="px-2 py-1 text-sm text-muted-foreground">
-                                Kein Gemüse gefunden.
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="px-1.5 py-1 text-xs text-muted-foreground">Kräuter</div>
-                          <div className="space-y-1">
-                            {filteredHerbItems.length > 0 ? (
-                              filteredHerbItems.map((item) => (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                                  onClick={() => {
-                                    addUnplacedPlant(item.id);
-                                    setIsPlantMenuOpen(false);
-                                    setPlantSearch("");
-                                  }}
-                                >
-                                  <PlantLegendMarker item={item} />
-                                  <span>{item.name}</span>
-                                </button>
-                              ))
-                            ) : (
-                              <div className="px-2 py-1 text-sm text-muted-foreground">
-                                Keine Kräuter gefunden.
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                  className="h-8 px-3"
-                  variant="outline"
-                  type="button"
-                  onClick={onOpenPlantSummary}
-                >
-                  Pflanzenübersicht
-                </Button>
-                </div>
-                <Button
-                  className="h-8 w-8"
-                  variant="outline"
-                  type="button"
-                  onClick={onUndo}
-                  disabled={!canUndo}
-                  aria-label="Rückgängig"
-                  title="Rückgängig"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
-                <Button
-                  className="h-8 w-8"
-                  variant="outline"
-                  type="button"
-                  onClick={onRedo}
-                  disabled={!canRedo}
-                  aria-label="Wiederholen"
-                  title="Wiederholen"
-                >
-                  <RotateCw className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
+        <PlannerToolbar
+          project={project}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={onUndo}
+          onRedo={onRedo}
+          onCompleteSetup={onCompleteSetup}
+          onOpenPlantSummary={onOpenPlantSummary}
+          onAddPlant={(catalogItemId) => {
+            addUnplacedPlant(catalogItemId);
+          }}
+        />
       </div>
 
       <div ref={plannerRef} className="relative min-h-0 flex-1 overflow-auto bg-muted/20">
@@ -1480,6 +1229,9 @@ export function PlannerCanvas({
                       <g
                         key={plant.id}
                         data-plant-id={plant.id}
+                        onPointerEnter={(event) => updateHoverTooltip(event, plantName)}
+                        onPointerMove={(event) => updateHoverTooltip(event, plantName)}
+                        onPointerLeave={() => setHoverTooltip(null)}
                         onPointerDown={
                           bedsInteractive
                             ? (event) => {
@@ -1881,6 +1633,9 @@ export function PlannerCanvas({
                 <g
                   key={plant.id}
                   data-plant-id={plant.id}
+                  onPointerEnter={(event) => updateHoverTooltip(event, item.name)}
+                  onPointerMove={(event) => updateHoverTooltip(event, item.name)}
+                  onPointerLeave={() => setHoverTooltip(null)}
                   onPointerDown={(event) => {
                     onSelectPlant(null, plant.id);
                     startUnplacedPlantDrag(event, plant);
@@ -1962,106 +1717,34 @@ export function PlannerCanvas({
                 ))
               : null}
           </svg>
-          {contextMenu ? (
-            <div
-              className="absolute z-20 min-w-44 rounded-lg border bg-background p-1 shadow-lg"
-              style={{ left: contextMenu.x + 8, top: contextMenu.y + 8 }}
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              {contextMenu.kind === "opening" ? (
-                <>
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Typ</div>
-                  {(["door", "window"] as const).map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                      onClick={() => {
-                        onUpdateOpening(contextMenu.openingId!, { kind });
-                        setContextMenu(null);
-                      }}
-                    >
-                      <span>{kind === "door" ? "Tür" : "Fenster"}</span>
-                      {project.openings.find((opening) => opening.id === contextMenu.openingId)
-                        ?.kind === kind
-                        ? "✓"
-                        : null}
-                    </button>
-                  ))}
-                  <div className="my-1 h-px bg-border" />
-                  <button
-                    type="button"
-                    className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-                    onClick={() => {
-                      onRemoveOpening(contextMenu.openingId!);
-                      setContextMenu(null);
-                    }}
-                  >
-                    Öffnung entfernen
-                  </button>
-                </>
-              ) : null}
-              {contextMenu.kind === "bed" ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-                  onClick={() => {
-                    const bed = project.beds.find((entry) => entry.id === contextMenu.bedId);
-                    if (
-                      bed &&
-                      bed.plants.length > 0 &&
-                      !window.confirm(
-                        "Dieses Beet enthält Pflanzen. Beet und alle enthaltenen Pflanzen entfernen?",
-                      )
-                    ) {
-                      return;
-                    }
+          <PlannerContextMenu
+            contextMenu={contextMenu}
+            project={project}
+            onClose={() => setContextMenu(null)}
+            onRemoveOpening={onRemoveOpening}
+            onUpdateOpening={onUpdateOpening}
+            onRemoveBed={onRemoveBed}
+            onDuplicatePlant={(plantId, bedId) => {
+              const bed = project.beds.find((entry) => entry.id === bedId);
+              const plant = bedId
+                ? bed?.plants.find((entry) => entry.id === plantId)
+                : project.unplacedPlants.find((entry) => entry.id === plantId);
 
-                    onRemoveBed(contextMenu.bedId!);
-                    setContextMenu(null);
-                  }}
-                >
-                  Beet entfernen
-                </button>
-              ) : null}
-              {contextMenu.kind === "plant" ? (
-                <>
-                  <button
-                    type="button"
-                    className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-                    onClick={() => {
-                      const bed = project.beds.find((entry) => entry.id === contextMenu.bedId);
-                      const plant = contextMenu.bedId
-                        ? bed?.plants.find((entry) => entry.id === contextMenu.plantId)
-                        : project.unplacedPlants.find((entry) => entry.id === contextMenu.plantId);
-                      if (!plant) {
-                        return;
-                      }
+              if (!plant) {
+                return;
+              }
 
-                      duplicatePlant(plant.catalogItemId, { xCm: plant.xCm, yCm: plant.yCm });
-                      setContextMenu(null);
-                    }}
-                  >
-                    Pflanze duplizieren
-                  </button>
-                  <button
-                    type="button"
-                    className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-                    onClick={() => {
-                      if (contextMenu.bedId) {
-                        onRemovePlant(contextMenu.bedId, contextMenu.plantId!);
-                      } else {
-                        onRemoveUnplacedPlant(contextMenu.plantId!);
-                      }
-                      setContextMenu(null);
-                    }}
-                  >
-                    Pflanze entfernen
-                  </button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
+              duplicatePlant(plant.catalogItemId, { xCm: plant.xCm, yCm: plant.yCm });
+            }}
+            onRemovePlant={(plantId, bedId) => {
+              if (bedId) {
+                onRemovePlant(bedId, plantId);
+                return;
+              }
+
+              onRemoveUnplacedPlant(plantId);
+            }}
+          />
           {hoverTooltip ? (
             <div
               className="pointer-events-none absolute z-30 max-w-64 rounded-md border bg-background px-2 py-1 text-xs text-foreground shadow-lg"

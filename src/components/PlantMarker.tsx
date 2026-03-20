@@ -1,6 +1,5 @@
 import type { PlantCatalogItem } from "../types";
 
-const emojiFontSizePx = 12;
 const emojiBoxSizePx = 18;
 
 interface PlantLegendMarkerProps {

@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { getPlantCatalogItem } from "../data/catalog";
-import type { Balcony, Bed, Opening, PlannerTool, PlantPlacement, Project } from "../types";
+import type { Bed, PlantPlacement, Project } from "../types";
+import type { PersistedPlannerState, PlannerState } from "./plannerStore.types";
 import {
   bedConflicts,
   clampOpening,
@@ -17,166 +18,28 @@ import {
   generateId,
   getProjectDisplayName,
 } from "../utils/project";
-
-interface PlannerState {
-  projects: Project[];
-  activeProjectId: string | null;
-  projectHistories: Record<string, ProjectHistory>;
-  historyDrafts: Record<string, Project>;
-  selectedBedId: string | null;
-  selectedOpeningId: string | null;
-  selectedPlantId: string | null;
-  selectedPlantBedId: string | null;
-  selectedPlantCatalogItemId: string | null;
-  tool: PlannerTool;
-  errorMessage: string | null;
-  createProject: (name?: string) => void;
-  duplicateProject: (projectId: string) => void;
-  renameProject: (projectId: string, name: string) => void;
-  deleteProject: (projectId: string) => void;
-  openProject: (projectId: string) => void;
-  closeProject: () => void;
-  updateBalcony: (updates: Partial<Balcony>) => void;
-  addBed: (updates?: Partial<Bed>) => boolean;
-  updateBed: (bedId: string, updates: Partial<Bed>) => boolean;
-  removeBed: (bedId: string) => void;
-  selectBed: (bedId: string | null) => void;
-  addUnplacedPlant: (catalogItemId: string, xCm: number, yCm: number) => string | null;
-  updateUnplacedPlant: (plantId: string, xCm: number, yCm: number) => boolean;
-  placeUnplacedPlant: (plantId: string, bedId: string, xCm: number, yCm: number) => boolean;
-  removeUnplacedPlant: (plantId: string) => void;
-  movePlant: (
-    sourceBedId: string,
-    plantId: string,
-    targetBedId: string,
-    xCm: number,
-    yCm: number,
-  ) => boolean;
-  removePlant: (bedId: string, plantId: string) => void;
-  selectPlant: (bedId: string | null, plantId: string | null) => void;
-  setSelectedPlantCatalogItemId: (catalogItemId: string | null) => void;
-  addOpening: (updates?: Partial<Opening>) => void;
-  updateOpening: (openingId: string, updates: Partial<Opening>) => void;
-  removeOpening: (openingId: string) => void;
-  selectOpening: (openingId: string | null) => void;
-  completeSetup: () => boolean;
-  reopenSetup: () => void;
-  beginHistoryTransaction: () => void;
-  commitHistoryTransaction: () => void;
-  undo: () => void;
-  redo: () => void;
-  setTool: (tool: PlannerTool) => void;
-  clearError: () => void;
-}
-
-type PersistedPlannerState = Pick<
-  PlannerState,
-  "projects" | "activeProjectId" | "selectedPlantCatalogItemId"
->;
+import {
+  clearProjectDraft,
+  EMPTY_HISTORY,
+  getProjectHistory,
+  MAX_HISTORY_ENTRIES,
+  normalizeDimension,
+  normalizeProject,
+  projectsMatch,
+  resolveSelectedPlant,
+  updateActiveProjectState,
+  withProjectSnapshot,
+} from "./plannerStoreHelpers";
 
 const STORAGE_KEY = "balcony-garden-planner";
-const MAX_HISTORY_ENTRIES = 100;
-
-interface ProjectHistory {
-  past: Project[];
-  future: Project[];
-}
-
-const timestampProject = (project: Project): Project => ({
-  ...project,
-  updatedAt: new Date().toISOString(),
-});
-
-const EMPTY_HISTORY: ProjectHistory = {
-  past: [],
-  future: [],
-};
 
 const storage =
   typeof window === "undefined"
     ? undefined
     : createJSONStorage<PersistedPlannerState>(() => localStorage);
 
-const normalizeDimension = (value: number) => Math.max(0, Math.round(value));
-
 const getPlantRadiusCm = (catalogItemId: string) =>
   getPlantCatalogItem(catalogItemId)?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
-
-const normalizeProject = (project: Project): Project => ({
-  ...project,
-  unplacedPlants: project.unplacedPlants ?? [],
-});
-
-const resolveSelectedPlant = (
-  project: Project,
-  selectedPlantBedId: string | null,
-  selectedPlantId: string | null,
-) => {
-  if (!selectedPlantId) {
-    return null;
-  }
-
-  if (selectedPlantBedId) {
-    const bed = project.beds.find((entry) => entry.id === selectedPlantBedId);
-    const plant = bed?.plants.find((entry) => entry.id === selectedPlantId);
-    return plant ? { bedId: bed!.id, plantId: plant.id } : null;
-  }
-
-  const plant = project.unplacedPlants.find((entry) => entry.id === selectedPlantId);
-  return plant ? { bedId: null, plantId: plant.id } : null;
-};
-
-const getProjectHistory = (state: PlannerState, projectId: string | null): ProjectHistory =>
-  (projectId ? state.projectHistories[projectId] : undefined) ?? EMPTY_HISTORY;
-
-const projectsMatch = (left: Project, right: Project) =>
-  JSON.stringify(left) === JSON.stringify(right);
-
-const withProjectSnapshot = (state: PlannerState, project: Project): PlannerState["projects"] =>
-  state.projects.map((entry) => (entry.id === project.id ? project : entry));
-
-const updateActiveProjectState = (
-  state: PlannerState,
-  updater: (project: Project) => Project,
-  options?: { recordHistory?: boolean },
-): Partial<PlannerState> => {
-  if (!state.activeProjectId) {
-    return {};
-  }
-
-  const currentProject = state.projects.find((project) => project.id === state.activeProjectId);
-  if (!currentProject) {
-    return {};
-  }
-
-  const nextProjectState = updater(normalizeProject(currentProject));
-  if (projectsMatch(nextProjectState, currentProject)) {
-    return {};
-  }
-
-  const nextProject = timestampProject(nextProjectState);
-  const recordHistory = options?.recordHistory ?? true;
-  if (!recordHistory) {
-    return {
-      projects: withProjectSnapshot(state, nextProject),
-    };
-  }
-
-  const history = getProjectHistory(state, currentProject.id);
-  return {
-    projects: withProjectSnapshot(state, nextProject),
-    projectHistories: {
-      ...state.projectHistories,
-      [currentProject.id]: {
-        past: [...history.past, currentProject].slice(-MAX_HISTORY_ENTRIES),
-        future: [],
-      },
-    },
-    historyDrafts: Object.fromEntries(
-      Object.entries(state.historyDrafts).filter(([projectId]) => projectId !== currentProject.id),
-    ),
-  };
-};
 
 export const usePlannerStore = create<PlannerState>()(
   persist(
@@ -884,11 +747,7 @@ export const usePlannerStore = create<PlannerState>()(
                 future: [currentProject, ...history.future].slice(0, MAX_HISTORY_ENTRIES),
               },
             },
-            historyDrafts: Object.fromEntries(
-              Object.entries(state.historyDrafts).filter(
-                ([entryProjectId]) => entryProjectId !== projectId,
-              ),
-            ),
+            historyDrafts: clearProjectDraft(state.historyDrafts, projectId),
             selectedBedId: previousProject.beds.some((bed) => bed.id === state.selectedBedId)
               ? state.selectedBedId
               : null,
@@ -932,11 +791,7 @@ export const usePlannerStore = create<PlannerState>()(
                 future: history.future.slice(1),
               },
             },
-            historyDrafts: Object.fromEntries(
-              Object.entries(state.historyDrafts).filter(
-                ([entryProjectId]) => entryProjectId !== projectId,
-              ),
-            ),
+            historyDrafts: clearProjectDraft(state.historyDrafts, projectId),
             selectedBedId: nextProject.beds.some((bed) => bed.id === state.selectedBedId)
               ? state.selectedBedId
               : null,
