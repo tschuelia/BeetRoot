@@ -44,14 +44,7 @@ describe("plannerStore undo/redo", () => {
       activeProjectId: "project-1",
     });
 
-    usePlannerStore.getState().addOpening({
-      id: "opening-1",
-      kind: "window",
-      wall: "top",
-      offsetCm: 24,
-      widthCm: 80,
-      clearanceDepthCm: 0,
-    });
+    usePlannerStore.getState().addOpening("top");
 
     expect(usePlannerStore.getState().projects[0]?.openings).toHaveLength(1);
     expect(selectCanUndo(usePlannerStore.getState())).toBe(true);
@@ -64,6 +57,63 @@ describe("plannerStore undo/redo", () => {
     usePlannerStore.getState().redo();
 
     expect(usePlannerStore.getState().projects[0]?.openings).toHaveLength(1);
+  });
+
+  it("centers new openings on the selected horizontal wall", () => {
+    usePlannerStore.setState({
+      projects: [buildProject()],
+      activeProjectId: "project-1",
+    });
+
+    usePlannerStore.getState().addOpening("top");
+
+    expect(usePlannerStore.getState().projects[0]?.openings[0]).toMatchObject({
+      kind: "door",
+      wall: "top",
+      widthCm: 90,
+      clearanceDepthCm: 70,
+      offsetCm: 75,
+    });
+    expect(usePlannerStore.getState().selectedOpeningId).toBe(
+      usePlannerStore.getState().projects[0]?.openings[0]?.id,
+    );
+  });
+
+  it("centers new openings on the selected vertical wall", () => {
+    usePlannerStore.setState({
+      projects: [buildProject()],
+      activeProjectId: "project-1",
+    });
+
+    usePlannerStore.getState().addOpening("left");
+
+    expect(usePlannerStore.getState().projects[0]?.openings[0]).toMatchObject({
+      kind: "door",
+      wall: "left",
+      widthCm: 90,
+      clearanceDepthCm: 70,
+      offsetCm: 15,
+    });
+  });
+
+  it("clamps centered openings for small balconies", () => {
+    usePlannerStore.setState({
+      projects: [
+        buildProject({
+          balcony: { widthCm: 60, depthCm: 40 },
+        }),
+      ],
+      activeProjectId: "project-1",
+    });
+
+    usePlannerStore.getState().addOpening("right");
+
+    expect(usePlannerStore.getState().projects[0]?.openings[0]).toMatchObject({
+      wall: "right",
+      widthCm: 40,
+      clearanceDepthCm: 60,
+      offsetCm: 0,
+    });
   });
 
   it("groups drag updates into a single undo step for planning edits", () => {

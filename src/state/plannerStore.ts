@@ -13,7 +13,7 @@ import {
 } from "../utils/geometry";
 import {
   createDefaultBed,
-  createDefaultOpening,
+  createCenteredOpening,
   createEmptyProject,
   generateId,
   getProjectDisplayName,
@@ -537,7 +537,7 @@ export const usePlannerStore = create<PlannerState>()(
         set({
           selectedPlantCatalogItemId: catalogItemId,
         }),
-      addOpening: (updates) =>
+      addOpening: (wall) =>
         set((state) => {
           if (!state.activeProjectId) {
             return state;
@@ -552,10 +552,7 @@ export const usePlannerStore = create<PlannerState>()(
               : state;
           }
 
-          const opening = {
-            ...createDefaultOpening(),
-            ...updates,
-          };
+          const opening = createCenteredOpening(wall, activeProject.balcony);
           return {
             ...updateActiveProjectState(state, (project) => ({
               ...project,

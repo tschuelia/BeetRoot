@@ -1,4 +1,4 @@
-import type { Balcony, Bed, Opening, PlannerTool, Project } from "@/types";
+import type { Balcony, Bed, Opening, PlannerTool, Project, WallSide } from "@/types";
 
 export interface ProjectHistory {
   past: Project[];
@@ -42,7 +42,7 @@ export interface PlannerState {
   removePlant: (bedId: string, plantId: string) => void;
   selectPlant: (bedId: string | null, plantId: string | null) => void;
   setSelectedPlantCatalogItemId: (catalogItemId: string | null) => void;
-  addOpening: (updates?: Partial<Opening>) => void;
+  addOpening: (wall: WallSide) => void;
   updateOpening: (openingId: string, updates: Partial<Opening>) => void;
   removeOpening: (openingId: string) => void;
   selectOpening: (openingId: string | null) => void;

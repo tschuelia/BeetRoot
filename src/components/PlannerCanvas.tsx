@@ -1,16 +1,15 @@
-import { DoorOpen, Flower2, Grip, Grid2x2, Heart, TriangleAlert } from "lucide-react";
+import { DoorOpen, Grip, Grid2x2, Heart, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ReactNode } from "react";
 import { PlannerContextMenu } from "@/components/planner/PlannerContextMenu";
 import { PlannerToolbar } from "@/components/planner/PlannerToolbar";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PlannerContextMenuState } from "@/components/planner/types";
 import { PlantSvgMarker } from "./PlantMarker";
 import { getBedPartnerConflicts, getBedPartnerMatches } from "../data/catalog";
 import { getPlantCatalogItem } from "../data/catalog";
-import type { Balcony, Bed, Opening, PlantPlacement, Project, Rect } from "../types";
+import type { Balcony, Bed, Opening, PlantPlacement, Project, Rect, WallSide } from "../types";
 import {
   BALCONY_BOX_WIDTH_CM,
   clampOpening,
@@ -41,7 +40,7 @@ interface PlannerCanvasProps {
   onRemoveBed: (bedId: string) => void;
   onUpdateBed: (bedId: string, updates: Partial<Bed>) => boolean;
   onUpdateBalcony: (updates: Partial<Balcony>) => void;
-  onAddOpening: (updates?: Partial<Opening>) => void;
+  onAddOpening: (wall: WallSide) => void;
   onRemoveOpening: (openingId: string) => void;
   onUpdateOpening: (openingId: string, updates: Partial<Opening>) => void;
   onBeginHistoryTransaction: () => void;
@@ -775,51 +774,85 @@ export function PlannerCanvas({
                     },
                   ] as const
                 ).map((edge) => (
-                  <foreignObject
+                  <g
                     key={`box-${edge.wall}`}
-                    x={edge.x * scale - 18}
-                    y={edge.y * scale - 18}
-                    width={36}
-                    height={36}
+                    data-testid={`add-balcony-box-${edge.wall}`}
+                    role="button"
+                    aria-label="Balkonkasten hinzufügen"
+                    tabIndex={0}
+                    className="cursor-pointer"
+                    transform={`translate(${edge.x * scale} ${edge.y * scale})`}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const nextBox = createDefaultBalconyBox(
+                        edge.wall,
+                        project.balcony,
+                        project.beds.filter((bed) => isBalconyBoxBed(bed, project.balcony)).length,
+                      );
+                      const availablePosition = findAvailableBalconyBoxPosition(
+                        nextBox,
+                        edge.wall,
+                        project.beds,
+                        project.balcony,
+                        project.openings,
+                      );
+
+                      if (!availablePosition) {
+                        return;
+                      }
+
+                      onAddBed({
+                        ...nextBox,
+                        ...availablePosition,
+                      });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const nextBox = createDefaultBalconyBox(
+                        edge.wall,
+                        project.balcony,
+                        project.beds.filter((bed) => isBalconyBoxBed(bed, project.balcony)).length,
+                      );
+                      const availablePosition = findAvailableBalconyBoxPosition(
+                        nextBox,
+                        edge.wall,
+                        project.beds,
+                        project.balcony,
+                        project.openings,
+                      );
+
+                      if (!availablePosition) {
+                        return;
+                      }
+
+                      onAddBed({
+                        ...nextBox,
+                        ...availablePosition,
+                      });
+                    }}
                   >
-                    <Button
-                      type="button"
-                      title="Balkonkasten hinzufügen"
-                      aria-label="Balkonkasten hinzufügen"
-                      variant="outline"
-                      size="icon-lg"
-                      className="rounded-full bg-background/95 shadow-sm"
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                      }}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        const nextBox = createDefaultBalconyBox(
-                          edge.wall,
-                          project.balcony,
-                          project.beds.filter((bed) => isBalconyBoxBed(bed, project.balcony)).length,
-                        );
-                        const availablePosition = findAvailableBalconyBoxPosition(
-                          nextBox,
-                          edge.wall,
-                          project.beds,
-                          project.balcony,
-                          project.openings,
-                        );
-
-                        if (!availablePosition) {
-                          return;
-                        }
-
-                        onAddBed({
-                          ...nextBox,
-                          ...availablePosition,
-                        });
-                      }}
-                    >
-                      <Flower2 className="h-4 w-4" />
-                    </Button>
-                  </foreignObject>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={18}
+                      fill="rgb(255 255 255 / 0.95)"
+                      stroke="var(--color-border)"
+                      strokeWidth={1.5}
+                    />
+                    <path
+                      d="M -4 0 H 4 M 0 -4 V 4"
+                      stroke="var(--color-foreground)"
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                    />
+                  </g>
                 ))}
               </>
             ) : null}
@@ -1683,49 +1716,65 @@ export function PlannerCanvas({
                   [
                     {
                       wall: "top",
-                      x: project.balcony.widthCm * 0.25,
+                      x: project.balcony.widthCm * 0.5,
                       y: 0,
                     },
                     {
                       wall: "right",
                       x: project.balcony.widthCm,
-                      y: project.balcony.depthCm * 0.25,
+                      y: project.balcony.depthCm * 0.5,
                     },
                     {
                       wall: "bottom",
-                      x: project.balcony.widthCm * 0.75,
+                      x: project.balcony.widthCm * 0.5,
                       y: project.balcony.depthCm,
                     },
                     {
                       wall: "left",
                       x: 0,
-                      y: project.balcony.depthCm * 0.75,
+                      y: project.balcony.depthCm * 0.5,
                     },
                   ] as const
                 ).map((edge) => (
-                  <foreignObject
+                  <g
                     key={edge.wall}
-                    x={edge.x * scale - 18}
-                    y={edge.y * scale - 18}
-                    width={36}
-                    height={36}
+                    data-testid={`add-opening-${edge.wall}`}
+                    role="button"
+                    aria-label={`Öffnung an ${edge.wall} hinzufügen`}
+                    tabIndex={0}
+                    className="cursor-pointer"
+                    transform={`translate(${edge.x * scale} ${edge.y * scale})`}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAddOpening(edge.wall);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onAddOpening(edge.wall);
+                    }}
                   >
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-lg"
-                      className="rounded-full bg-background/95 shadow-sm"
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                      }}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onAddOpening({ wall: edge.wall });
-                      }}
-                    >
-                      <DoorOpen className="h-4 w-4" />
-                    </Button>
-                  </foreignObject>
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={18}
+                      fill="rgb(255 255 255 / 0.95)"
+                      stroke="var(--color-border)"
+                      strokeWidth={1.5}
+                    />
+                    <path
+                      d="M -4 0 H 4 M 0 -4 V 4"
+                      stroke="var(--color-foreground)"
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                    />
+                  </g>
                 ))
               : null}
           </svg>

@@ -48,6 +48,23 @@ export const createDefaultOpening = (): Opening => ({
   clearanceDepthCm: 70,
 });
 
+export const createCenteredOpening = (
+  wall: WallSide,
+  balcony: { widthCm: number; depthCm: number },
+): Opening => {
+  const spanCm = wall === "top" || wall === "bottom" ? balcony.widthCm : balcony.depthCm;
+  const widthCm = Math.min(90, spanCm);
+
+  return {
+    id: generateId(),
+    kind: "door",
+    wall,
+    offsetCm: Math.max(0, (spanCm - widthCm) / 2),
+    widthCm,
+    clearanceDepthCm: 70,
+  };
+};
+
 export const createDefaultBalconyBox = (
   wall: WallSide,
   balcony: { widthCm: number; depthCm: number },

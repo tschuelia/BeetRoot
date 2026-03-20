@@ -32,6 +32,7 @@ import {
   selectCanUndo,
   usePlannerStore,
 } from "./state/plannerStore";
+import {FolderUp, Import, Plus} from "lucide-react";
 
 export default function App() {
   const projects = usePlannerStore((state) => state.projects);
@@ -429,7 +430,7 @@ export default function App() {
             ) : null}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" type="button" onClick={handleImportProjects}>
-                Importieren
+                <Import />
               </Button>
               <Button
                 variant="outline"
@@ -437,10 +438,10 @@ export default function App() {
                 onClick={handleExportAllProjects}
                 disabled={projects.length === 0}
               >
-                Alles exportieren
+                <FolderUp />
               </Button>
               <Button type="button" onClick={() => void handleCreateProject()}>
-                Hinzufügen
+                <Plus />
               </Button>
             </div>
           </div>
