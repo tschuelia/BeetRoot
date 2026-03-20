@@ -11,7 +11,9 @@ export interface PlantCatalogItem {
   id: string;
   name: string;
   category: "fruit" | "vegetable" | "herb";
-  swatch: string;
+  emoji: string | null;
+  color: string;
+  plantingRadiusCm: number;
   notes?: string;
 }
 

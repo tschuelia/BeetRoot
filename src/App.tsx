@@ -1,14 +1,44 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { PlantLegendMarker } from "./components/PlantMarker";
+import { getPlantCatalogItem } from "./data/catalog";
 import { PlannerCanvas } from "./components/PlannerCanvas";
 import { ProjectList } from "./components/ProjectList";
-import { usePlannerStore, selectActiveProject } from "./state/plannerStore";
+import {
+  selectActiveProject,
+  selectCanRedo,
+  selectCanUndo,
+  usePlannerStore,
+} from "./state/plannerStore";
+
+const isEditableTarget = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return (
+    target.isContentEditable ||
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT"
+  );
+};
 
 export default function App() {
   const projects = usePlannerStore((state) => state.projects);
   const activeProject = usePlannerStore(selectActiveProject);
+  const canUndo = usePlannerStore(selectCanUndo);
+  const canRedo = usePlannerStore(selectCanRedo);
   const selectedBedId = usePlannerStore((state) => state.selectedBedId);
   const selectedOpeningId = usePlannerStore((state) => state.selectedOpeningId);
   const selectedPlantCatalogItemId = usePlannerStore((state) => state.selectedPlantCatalogItemId);
@@ -26,16 +56,95 @@ export default function App() {
   const removeBed = usePlannerStore((state) => state.removeBed);
   const selectBed = usePlannerStore((state) => state.selectBed);
   const addPlantToBed = usePlannerStore((state) => state.addPlantToBed);
+  const movePlant = usePlannerStore((state) => state.movePlant);
   const removePlant = usePlannerStore((state) => state.removePlant);
-  const setSelectedPlantCatalogItemId = usePlannerStore((state) => state.setSelectedPlantCatalogItemId);
+  const setSelectedPlantCatalogItemId = usePlannerStore(
+    (state) => state.setSelectedPlantCatalogItemId,
+  );
   const addOpening = usePlannerStore((state) => state.addOpening);
   const updateOpening = usePlannerStore((state) => state.updateOpening);
   const removeOpening = usePlannerStore((state) => state.removeOpening);
   const selectOpening = usePlannerStore((state) => state.selectOpening);
   const completeSetup = usePlannerStore((state) => state.completeSetup);
   const reopenSetup = usePlannerStore((state) => state.reopenSetup);
+  const beginHistoryTransaction = usePlannerStore((state) => state.beginHistoryTransaction);
+  const commitHistoryTransaction = usePlannerStore((state) => state.commitHistoryTransaction);
+  const undo = usePlannerStore((state) => state.undo);
+  const redo = usePlannerStore((state) => state.redo);
   const setTool = usePlannerStore((state) => state.setTool);
   const clearError = usePlannerStore((state) => state.clearError);
+  const [isPlantSummaryOpen, setIsPlantSummaryOpen] = useState(false);
+
+  const plantingPlanSummary = (() => {
+    if (!activeProject?.id) {
+      return [];
+    }
+
+    const currentProject = projects.find((project) => project.id === activeProject.id);
+    if (!currentProject) {
+      return [];
+    }
+
+    return currentProject.beds
+      .map((bed) => {
+        const counts = new Map<string, number>();
+        for (const plant of bed.plants) {
+          counts.set(plant.catalogItemId, (counts.get(plant.catalogItemId) ?? 0) + 1);
+        }
+
+        const plants = Array.from(counts.entries())
+          .map(([catalogItemId, count]) => ({
+            item: getPlantCatalogItem(catalogItemId),
+            count,
+            catalogItemId,
+          }))
+          .sort((left, right) => {
+            const leftName = left.item?.name ?? left.catalogItemId;
+            const rightName = right.item?.name ?? right.catalogItemId;
+            return leftName.localeCompare(rightName);
+          });
+
+        return {
+          bedId: bed.id,
+          bedName: bed.name,
+          totalCount: bed.plants.length,
+          plants,
+        };
+      })
+      .filter((bed) => bed.totalCount > 0);
+  })();
+
+  const buySummary = (() => {
+    if (!activeProject?.id) {
+      return [];
+    }
+
+    const currentProject = projects.find((project) => project.id === activeProject.id);
+    if (!currentProject) {
+      return [];
+    }
+
+    const counts = new Map<string, number>();
+    for (const bed of currentProject.beds) {
+      for (const plant of bed.plants) {
+        counts.set(plant.catalogItemId, (counts.get(plant.catalogItemId) ?? 0) + 1);
+      }
+    }
+
+    return Array.from(counts.entries())
+      .map(([catalogItemId, count]) => ({
+        item: getPlantCatalogItem(catalogItemId),
+        count,
+        catalogItemId,
+      }))
+      .sort((left, right) => {
+        const leftName = left.item?.name ?? left.catalogItemId;
+        const rightName = right.item?.name ?? right.catalogItemId;
+        return leftName.localeCompare(rightName);
+      });
+  })();
+
+  const totalPlantCount = buySummary.reduce((total, entry) => total + entry.count, 0);
 
   useEffect(() => {
     if (!errorMessage) {
@@ -44,6 +153,38 @@ export default function App() {
     const timeout = window.setTimeout(clearError, 3200);
     return () => window.clearTimeout(timeout);
   }, [clearError, errorMessage]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!activeProject || isEditableTarget(event.target) || !(event.metaKey || event.ctrlKey)) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key !== "z") {
+        return;
+      }
+
+      if (event.shiftKey) {
+        if (!canRedo) {
+          return;
+        }
+        event.preventDefault();
+        redo();
+        return;
+      }
+
+      if (!canUndo) {
+        return;
+      }
+
+      event.preventDefault();
+      undo();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeProject, canRedo, canUndo, redo, undo]);
 
   if (!activeProject) {
     return (
@@ -78,7 +219,7 @@ export default function App() {
                 >
                   1
                 </Badge>
-                <span className="hidden sm:inline">Balcony</span>
+                <span className="hidden sm:inline">Setup Balcony</span>
               </button>
               <button
                 type="button"
@@ -95,12 +236,40 @@ export default function App() {
                 >
                   2
                 </Badge>
-                <span className="hidden sm:inline">Planning</span>
+                <span className="hidden sm:inline">Planning Beds</span>
               </button>
             </nav>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            className="h-8 px-3"
+            variant="outline"
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+          >
+            Undo
+          </Button>
+          <Button
+            className="h-8 px-3"
+            variant="outline"
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+          >
+            Redo
+          </Button>
+          {activeProject.isSetupComplete ? (
+            <Button
+              className="h-8 px-3"
+              variant="outline"
+              type="button"
+              onClick={() => setIsPlantSummaryOpen(true)}
+            >
+              Plant summary
+            </Button>
+          ) : null}
           <Button className="h-8 px-3" variant="outline" type="button" onClick={closeProject}>
             Projects
           </Button>
@@ -132,10 +301,11 @@ export default function App() {
           onAddOpening={addOpening}
           onRemoveOpening={removeOpening}
           onUpdateOpening={updateOpening}
+          onBeginHistoryTransaction={beginHistoryTransaction}
+          onCommitHistoryTransaction={commitHistoryTransaction}
           onSetTool={setTool}
           onSelectPlant={setSelectedPlantCatalogItemId}
           onCompleteSetup={completeSetup}
-          onReopenSetup={reopenSetup}
           onAddPlant={(bedId, xCm, yCm) =>
             selectedPlantCatalogItemId
               ? addPlantToBed(bedId, {
@@ -145,9 +315,97 @@ export default function App() {
                 })
               : false
           }
+          onMovePlant={movePlant}
           onRemovePlant={removePlant}
         />
       </div>
+
+      <Dialog open={isPlantSummaryOpen} onOpenChange={setIsPlantSummaryOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Plant summary</DialogTitle>
+            <DialogDescription>
+              {totalPlantCount} {totalPlantCount === 1 ? "plant" : "plants"} placed
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5">
+            {plantingPlanSummary.length > 0 ? (
+              <>
+                <section className="space-y-2">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold">What do I need to plant where</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Counts grouped by bed, plus a total for each bed.
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    {plantingPlanSummary.map((bed) => (
+                      <div key={bed.bedId} className="rounded-lg border p-3">
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <span className="text-sm font-medium">{bed.bedName}</span>
+                          <Badge variant="secondary">
+                            {bed.totalCount} {bed.totalCount === 1 ? "plant" : "plants"}
+                          </Badge>
+                        </div>
+                        <div className="space-y-2">
+                          {bed.plants.map((entry) => (
+                            <div
+                              key={`${bed.bedId}-${entry.catalogItemId}`}
+                              className="flex items-center justify-between rounded-lg border px-3 py-2"
+                            >
+                              <div className="flex items-center gap-2">
+                                {entry.item ? <PlantLegendMarker item={entry.item} /> : null}
+                                <span className="text-sm font-medium">
+                                  {entry.item?.name ?? entry.catalogItemId}
+                                </span>
+                              </div>
+                              <Badge variant="secondary">{entry.count}</Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold">What do I need to buy</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Total counts across all beds.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    {buySummary.map((entry) => (
+                      <div
+                        key={entry.catalogItemId}
+                        className="flex items-center justify-between rounded-lg border px-3 py-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          {entry.item ? <PlantLegendMarker item={entry.item} /> : null}
+                          <span className="text-sm font-medium">
+                            {entry.item?.name ?? entry.catalogItemId}
+                          </span>
+                        </div>
+                        <Badge variant="secondary">{entry.count}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No plants placed yet.</p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" type="button" onClick={() => setIsPlantSummaryOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

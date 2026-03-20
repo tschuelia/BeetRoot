@@ -4,6 +4,7 @@ import {
   findAvailableBedPosition,
   isPlantInsideBed,
   openingToRect,
+  plantsOverlap,
   rectsOverlap,
 } from "./geometry";
 
@@ -115,12 +116,83 @@ describe("geometry helpers", () => {
     ).toBe(false);
   });
 
-  it("checks rectangle overlap correctly", () => {
+  it("uses the plant-specific radius when checking bed boundaries", () => {
     expect(
-      rectsOverlap(
-        { x: 0, y: 0, width: 40, height: 40 },
-        { x: 30, y: 30, width: 40, height: 40 },
+      isPlantInsideBed(
+        {
+          xCm: 52,
+          yCm: 52,
+        },
+        {
+          xCm: 40,
+          yCm: 40,
+          widthCm: 100,
+          depthCm: 70,
+        },
+        12,
       ),
     ).toBe(true);
+
+    expect(
+      isPlantInsideBed(
+        {
+          xCm: 51,
+          yCm: 52,
+        },
+        {
+          xCm: 40,
+          yCm: 40,
+          widthCm: 100,
+          depthCm: 70,
+        },
+        12,
+      ),
+    ).toBe(false);
+  });
+
+  it("checks rectangle overlap correctly", () => {
+    expect(
+      rectsOverlap({ x: 0, y: 0, width: 40, height: 40 }, { x: 30, y: 30, width: 40, height: 40 }),
+    ).toBe(true);
+  });
+
+  it("detects overlapping plant placements based on planting radius", () => {
+    expect(
+      plantsOverlap(
+        {
+          xCm: 30,
+          yCm: 30,
+        },
+        12,
+        [
+          {
+            id: "plant-1",
+            catalogItemId: "basil",
+            xCm: 44,
+            yCm: 30,
+          },
+        ],
+        () => 9,
+      ),
+    ).toBe(true);
+
+    expect(
+      plantsOverlap(
+        {
+          xCm: 30,
+          yCm: 30,
+        },
+        12,
+        [
+          {
+            id: "plant-1",
+            catalogItemId: "basil",
+            xCm: 60,
+            yCm: 30,
+          },
+        ],
+        () => 9,
+      ),
+    ).toBe(false);
   });
 });

@@ -1,12 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Project } from "../types";
@@ -36,8 +30,8 @@ export function ProjectList({
         <CardHeader>
           <CardTitle>Balcony Garden Planner</CardTitle>
           <CardDescription>
-            Define your balcony, add openings, place beds, and arrange fruits and vegetables in a
-            2D planner.
+            Define your balcony, add openings, place beds, and arrange fruits and vegetables in a 2D
+            planner.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -116,7 +110,11 @@ function ProjectRow({ project, onOpen, onDuplicate, onDelete, onRename }: Projec
             onBlur={() => onRename(project.id, draftName)}
           />
           <p className="text-sm text-muted-foreground">
-            Updated {new Date(project.updatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+            Updated{" "}
+            {new Date(project.updatedAt).toLocaleString([], {
+              dateStyle: "medium",
+              timeStyle: "short",
+            })}
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">

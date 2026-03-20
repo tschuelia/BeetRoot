@@ -1,6 +1,6 @@
 import type { Balcony, Bed, Opening, PlantPlacement, Rect, WallSide } from "../types";
 
-export const PLANT_RADIUS_CM = 8;
+export const DEFAULT_PLANTING_RADIUS_CM = 8;
 
 export const toRect = (bed: Pick<Bed, "xCm" | "yCm" | "widthCm" | "depthCm">): Rect => ({
   x: bed.xCm,
@@ -10,10 +10,7 @@ export const toRect = (bed: Pick<Bed, "xCm" | "yCm" | "widthCm" | "depthCm">): R
 });
 
 export const rectsOverlap = (a: Rect, b: Rect) =>
-  a.x < b.x + b.width &&
-  a.x + a.width > b.x &&
-  a.y < b.y + b.height &&
-  a.y + a.height > b.y;
+  a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 export const isRectInsideBalcony = (rect: Rect, balcony: Balcony) =>
   rect.x >= 0 &&
@@ -22,9 +19,7 @@ export const isRectInsideBalcony = (rect: Rect, balcony: Balcony) =>
   rect.y + rect.height <= balcony.depthCm;
 
 const openingMaxOffset = (opening: Opening, balcony: Balcony) =>
-  opening.wall === "left" || opening.wall === "right"
-    ? balcony.depthCm
-    : balcony.widthCm;
+  opening.wall === "left" || opening.wall === "right" ? balcony.depthCm : balcony.widthCm;
 
 export const clampOpening = (opening: Opening, balcony: Balcony): Opening => {
   const span = openingMaxOffset(opening, balcony);
@@ -34,7 +29,7 @@ export const clampOpening = (opening: Opening, balcony: Balcony): Opening => {
     ...opening,
     widthCm,
     offsetCm,
-    clearanceDepthCm: Math.max(0, opening.clearanceDepthCm),
+    clearanceDepthCm: widthCm,
   };
 };
 
@@ -46,27 +41,27 @@ export const openingToRect = (opening: Opening, balcony: Balcony): Rect => {
         x: safeOpening.offsetCm,
         y: 0,
         width: safeOpening.widthCm,
-        height: safeOpening.clearanceDepthCm,
+        height: safeOpening.widthCm,
       };
     case "bottom":
       return {
         x: safeOpening.offsetCm,
-        y: balcony.depthCm - safeOpening.clearanceDepthCm,
+        y: balcony.depthCm - safeOpening.widthCm,
         width: safeOpening.widthCm,
-        height: safeOpening.clearanceDepthCm,
+        height: safeOpening.widthCm,
       };
     case "left":
       return {
         x: 0,
         y: safeOpening.offsetCm,
-        width: safeOpening.clearanceDepthCm,
+        width: safeOpening.widthCm,
         height: safeOpening.widthCm,
       };
     case "right":
       return {
-        x: balcony.widthCm - safeOpening.clearanceDepthCm,
+        x: balcony.widthCm - safeOpening.widthCm,
         y: safeOpening.offsetCm,
-        width: safeOpening.clearanceDepthCm,
+        width: safeOpening.widthCm,
         height: safeOpening.widthCm,
       };
   }
@@ -182,11 +177,41 @@ export const findAvailableBedPosition = (
 export const isPlantInsideBed = (
   placement: Pick<PlantPlacement, "xCm" | "yCm">,
   bed: Pick<Bed, "xCm" | "yCm" | "widthCm" | "depthCm">,
+  radiusCm = DEFAULT_PLANTING_RADIUS_CM,
 ) =>
-  placement.xCm >= bed.xCm + PLANT_RADIUS_CM &&
-  placement.xCm <= bed.xCm + bed.widthCm - PLANT_RADIUS_CM &&
-  placement.yCm >= bed.yCm + PLANT_RADIUS_CM &&
-  placement.yCm <= bed.yCm + bed.depthCm - PLANT_RADIUS_CM;
+  placement.xCm >= bed.xCm + radiusCm &&
+  placement.xCm <= bed.xCm + bed.widthCm - radiusCm &&
+  placement.yCm >= bed.yCm + radiusCm &&
+  placement.yCm <= bed.yCm + bed.depthCm - radiusCm;
+
+export const isPlantInsideBalcony = (
+  placement: Pick<PlantPlacement, "xCm" | "yCm">,
+  balcony: Balcony,
+  radiusCm = DEFAULT_PLANTING_RADIUS_CM,
+) =>
+  placement.xCm >= radiusCm &&
+  placement.xCm <= balcony.widthCm - radiusCm &&
+  placement.yCm >= radiusCm &&
+  placement.yCm <= balcony.depthCm - radiusCm;
+
+export const plantsOverlap = (
+  placement: Pick<PlantPlacement, "xCm" | "yCm">,
+  radiusCm: number,
+  plants: PlantPlacement[],
+  getPlantRadiusCm: (catalogItemId: string) => number,
+  excludePlantId?: string,
+) =>
+  plants.some((plant) => {
+    if (plant.id === excludePlantId) {
+      return false;
+    }
+
+    const dx = plant.xCm - placement.xCm;
+    const dy = plant.yCm - placement.yCm;
+    const minimumDistance = radiusCm + getPlantRadiusCm(plant.catalogItemId);
+
+    return Math.hypot(dx, dy) < minimumDistance;
+  });
 
 export const resizeBed = (
   bed: Bed,
