@@ -1,0 +1,19 @@
+[project]
+name = "beetroot"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64"]
+
+[dependencies]
+python = "3.12.*"
+pip = ">=24"
+
+[pypi-dependencies]
+fastapi = "==0.116.1"
+uvicorn = { version = "==0.35.0", extras = ["standard"] }
+sqlalchemy = "==2.0.43"
+psycopg = { version = "==3.2.9", extras = ["binary"] }
+pydantic = "==2.11.7"
+pydantic-settings = "==2.10.1"
+
+[tasks]
+backend-dev = "uvicorn backend.app.main:app --reload"

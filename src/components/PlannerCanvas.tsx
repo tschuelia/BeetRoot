@@ -2,20 +2,32 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { DoorOpen, Grip, Grid2x2, X } from "lucide-react";
+import { DoorOpen, Flower2, Grip, Grid2x2, Heart, RotateCcw, RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import type { ReactNode } from "react";
 import { PlantLegendMarker, PlantSvgMarker } from "./PlantMarker";
-import { getPlantCatalogItem, plantCatalog } from "../data/catalog";
-import type { Balcony, Bed, Opening, PlannerTool, PlantPlacement, Project, Rect } from "../types";
 import {
+  getBedPartnerConflicts,
+  getBedPartnerMatches,
+  plantCatalog,
+} from "../data/catalog";
+import { getPlantCatalogItem } from "../data/catalog";
+import type { Balcony, Bed, Opening, PlantPlacement, Project, Rect } from "../types";
+import {
+  BALCONY_BOX_WIDTH_CM,
   clampOpening,
   DEFAULT_PLANTING_RADIUS_CM,
+  findAvailableBalconyBoxPosition,
+  getBalconyBoxWall,
+  isBalconyBoxBed,
   isPlantInsideBed,
   openingToRect,
   openingWallLine,
+  resolvePlantBed,
   resizeBed,
 } from "../utils/geometry";
+import { createDefaultBalconyBox } from "../utils/project";
 
 type ResizeHandle = "right" | "bottom" | "bottom-right" | "top-left" | "bottom-left";
 
@@ -23,10 +35,11 @@ interface PlannerCanvasProps {
   project: Project;
   selectedBedId: string | null;
   selectedOpeningId: string | null;
-  selectedPlantCatalogItemId: string | null;
-  tool: PlannerTool;
+  selectedPlantId: string | null;
+  selectedPlantBedId: string | null;
   onSelectBed: (bedId: string | null) => void;
   onSelectOpening: (openingId: string | null) => void;
+  onSelectPlant: (bedId: string | null, plantId: string | null) => void;
   onAddBed: (updates?: Partial<Bed>) => boolean;
   onRemoveBed: (bedId: string) => void;
   onUpdateBed: (bedId: string, updates: Partial<Bed>) => boolean;
@@ -36,10 +49,16 @@ interface PlannerCanvasProps {
   onUpdateOpening: (openingId: string, updates: Partial<Opening>) => void;
   onBeginHistoryTransaction: () => void;
   onCommitHistoryTransaction: () => void;
-  onSetTool: (tool: PlannerTool) => void;
-  onSelectPlant: (catalogId: string | null) => void;
   onCompleteSetup: () => void;
-  onAddPlant: (bedId: string, xCm: number, yCm: number) => boolean;
+  onOpenPlantSummary: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onAddUnplacedPlant: (catalogItemId: string, xCm: number, yCm: number) => string | null;
+  onUpdateUnplacedPlant: (plantId: string, xCm: number, yCm: number) => boolean;
+  onPlaceUnplacedPlant: (plantId: string, bedId: string, xCm: number, yCm: number) => boolean;
+  onRemoveUnplacedPlant: (plantId: string) => void;
   onMovePlant: (
     sourceBedId: string,
     plantId: string,
@@ -53,13 +72,39 @@ interface PlannerCanvasProps {
 const VIEWBOX_SIZE = 1000;
 const MIN_NEW_BED_SIZE_CM = 15;
 const SETUP_VIEWBOX_MARGIN_CM = 28;
-const PLANNING_VIEWBOX_MARGIN_CM = 18;
+const PLANNING_VIEWBOX_MARGIN_CM = 32;
 const DIMENSION_TICK_HALF_CM = 4;
 const DIMENSION_LABEL_OFFSET_CM = 6;
 const SELECTED_OPENING_STROKE = "#2563eb";
 const SELECTED_OPENING_FILL = "rgb(37 99 235 / 0.14)";
 const OPENING_ICON_SIZE = 16;
 const BED_EDGE_HIT_SIZE_CM = 6;
+
+const balconyBoxMeasurement = (bed: Bed, balcony: Balcony) => {
+  const wall = getBalconyBoxWall(
+    {
+      x: bed.xCm,
+      y: bed.yCm,
+      width: bed.widthCm,
+      height: bed.depthCm,
+    },
+    balcony,
+  );
+  if (!wall) {
+    return null;
+  }
+
+  const lengthCm = wall === "top" || wall === "bottom" ? bed.widthCm : bed.depthCm;
+  const offsetCm = wall === "top" || wall === "bottom" ? bed.xCm : bed.yCm;
+  const spanCm = wall === "top" || wall === "bottom" ? balcony.widthCm : balcony.depthCm;
+
+  return {
+    wall,
+    lengthCm,
+    offsetCm,
+    remainingCm: Math.max(0, spanCm - offsetCm - lengthCm),
+  };
+};
 
 const openingMeasurement = (opening: Opening, balcony: Balcony) => {
   const safeOpening = clampOpening(opening, balcony);
@@ -76,14 +121,24 @@ const openingMeasurement = (opening: Opening, balcony: Balcony) => {
 
 const dimensionLabel = (valueCm: number) => `${Math.round(valueCm)} cm`;
 
+const getPlantsInsideBed = (bed: Bed) =>
+  bed.plants.filter((plant) =>
+    isPlantInsideBed(
+      plant,
+      bed,
+      getPlantCatalogItem(plant.catalogItemId)?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM,
+    )
+  );
+
 export function PlannerCanvas({
   project,
   selectedBedId,
   selectedOpeningId,
-  selectedPlantCatalogItemId,
-  tool,
+  selectedPlantId,
+  selectedPlantBedId,
   onSelectBed,
   onSelectOpening,
+  onSelectPlant,
   onAddBed,
   onRemoveBed,
   onUpdateBed,
@@ -93,10 +148,16 @@ export function PlannerCanvas({
   onUpdateOpening,
   onBeginHistoryTransaction,
   onCommitHistoryTransaction,
-  onSetTool,
-  onSelectPlant,
   onCompleteSetup,
-  onAddPlant,
+  onOpenPlantSummary,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  onAddUnplacedPlant,
+  onUpdateUnplacedPlant,
+  onPlaceUnplacedPlant,
+  onRemoveUnplacedPlant,
   onMovePlant,
   onRemovePlant,
 }: PlannerCanvasProps) {
@@ -104,52 +165,46 @@ export function PlannerCanvas({
   const plannerRef = useRef<HTMLDivElement | null>(null);
   const plantMenuRef = useRef<HTMLDivElement | null>(null);
   const [draftBed, setDraftBed] = useState<Rect | null>(null);
-  const [pendingPlantPosition, setPendingPlantPosition] = useState<{
-    xCm: number;
-    yCm: number;
-  } | null>(null);
   const [isPlantMenuOpen, setIsPlantMenuOpen] = useState(false);
   const [plantSearch, setPlantSearch] = useState("");
   const [resizeBedId, setResizeBedId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
-    kind: "opening" | "bed" | "plant" | "pending-plant";
+    kind: "opening" | "bed" | "plant";
     openingId?: string;
     bedId?: string;
     plantId?: string;
     x: number;
     y: number;
   } | null>(null);
+  const [hoverTooltip, setHoverTooltip] = useState<{
+    content: ReactNode;
+    x: number;
+    y: number;
+  } | null>(null);
   const longestSide = Math.max(project.balcony.widthCm, project.balcony.depthCm, 1);
   const scale = useMemo(() => VIEWBOX_SIZE / longestSide, [longestSide]);
-  const setupMargin = project.isSetupComplete ? PLANNING_VIEWBOX_MARGIN_CM : SETUP_VIEWBOX_MARGIN_CM;
+  const setupMargin = project.isSetupComplete
+    ? PLANNING_VIEWBOX_MARGIN_CM
+    : SETUP_VIEWBOX_MARGIN_CM;
   const bedsInteractive = project.isSetupComplete;
   const openingsInteractive = !project.isSetupComplete;
   const viewBoxWidth = Math.max(project.balcony.widthCm + setupMargin * 2, 1) * scale;
   const viewBoxHeight = Math.max(project.balcony.depthCm + setupMargin * 2, 1) * scale;
   const viewBoxMinX = -setupMargin * scale;
   const viewBoxMinY = -setupMargin * scale;
-
-  const selectedPlant = useMemo(
-    () => getPlantCatalogItem(selectedPlantCatalogItemId),
-    [selectedPlantCatalogItemId],
-  );
-  const centeredPendingPlantPosition = {
+  const defaultPendingPlantPosition = {
     xCm: project.balcony.widthCm / 2,
-    yCm: project.balcony.depthCm / 2,
+    yCm: -Math.max(12, PLANNING_VIEWBOX_MARGIN_CM / 2),
   };
-  const activePendingPlantPosition =
-    tool === "plant" && selectedPlantCatalogItemId
-      ? (pendingPlantPosition ?? centeredPendingPlantPosition)
-      : null;
-  const clearSelectedPlant = () => {
-    onSelectPlant(null);
-    onSetTool("select");
-    setPendingPlantPosition(null);
+  const addUnplacedPlant = (catalogItemId: string, position?: { xCm: number; yCm: number }) => {
+    return onAddUnplacedPlant(
+      catalogItemId,
+      position?.xCm ?? defaultPendingPlantPosition.xCm,
+      position?.yCm ?? defaultPendingPlantPosition.yCm,
+    );
   };
   const duplicatePlant = (catalogItemId: string, position?: { xCm: number; yCm: number }) => {
-    onSelectPlant(catalogItemId);
-    onSetTool("plant");
-    setPendingPlantPosition(position ?? centeredPendingPlantPosition);
+    addUnplacedPlant(catalogItemId, position);
   };
   const getPlantRadiusCm = (catalogItemId: string | null) =>
     getPlantCatalogItem(catalogItemId)?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
@@ -168,7 +223,16 @@ export function PlannerCanvas({
     () =>
       plantCatalog.filter(
         (item) =>
-          item.category !== "fruit" &&
+          item.category === "vegetable" &&
+          (!normalizedPlantSearch || item.name.toLowerCase().includes(normalizedPlantSearch)),
+      ),
+    [normalizedPlantSearch],
+  );
+  const filteredHerbItems = useMemo(
+    () =>
+      plantCatalog.filter(
+        (item) =>
+          item.category === "herb" &&
           (!normalizedPlantSearch || item.name.toLowerCase().includes(normalizedPlantSearch)),
       ),
     [normalizedPlantSearch],
@@ -214,8 +278,21 @@ export function PlannerCanvas({
     return point.matrixTransform(screenMatrix.inverse());
   };
 
+  const updateHoverTooltip = (event: ReactPointerEvent<Element>, content: ReactNode) => {
+    const bounds = plannerRef.current?.getBoundingClientRect();
+    if (!bounds) {
+      return;
+    }
+
+    setHoverTooltip({
+      content,
+      x: event.clientX - bounds.left,
+      y: event.clientY - bounds.top,
+    });
+  };
+
   const startDrag = (
-    event: ReactPointerEvent<SVGGraphicsElement | HTMLButtonElement>,
+    event: ReactPointerEvent<SVGGraphicsElement | HTMLElement>,
     bed: Bed,
     mode: { kind: "move" } | { kind: "resize"; handle: ResizeHandle },
   ) => {
@@ -227,6 +304,17 @@ export function PlannerCanvas({
     }
 
     const initial = { ...bed };
+    const balconyBoxWall = isBalconyBoxBed(bed, project.balcony)
+      ? getBalconyBoxWall(
+          {
+            x: bed.xCm,
+            y: bed.yCm,
+            width: bed.widthCm,
+            height: bed.depthCm,
+          },
+          project.balcony,
+        )
+      : null;
     onBeginHistoryTransaction();
     event.currentTarget.setPointerCapture(event.pointerId);
 
@@ -238,6 +326,54 @@ export function PlannerCanvas({
 
       const deltaX = point.x - startPoint.x;
       const deltaY = point.y - startPoint.y;
+      if (balconyBoxWall) {
+        if (mode.kind === "move") {
+          if (balconyBoxWall === "top" || balconyBoxWall === "bottom") {
+            onUpdateBed(bed.id, {
+              xCm: initial.xCm + deltaX / scale,
+              yCm: initial.yCm,
+            });
+          } else {
+            onUpdateBed(bed.id, {
+              xCm: initial.xCm,
+              yCm: initial.yCm + deltaY / scale,
+            });
+          }
+          return;
+        }
+
+        if (balconyBoxWall === "top" || balconyBoxWall === "bottom") {
+          const nextWidthCm =
+            mode.handle === "bottom-left"
+              ? initial.widthCm - deltaX / scale
+              : initial.widthCm + deltaX / scale;
+          const nextXCm =
+            mode.handle === "bottom-left" ? initial.xCm + deltaX / scale : initial.xCm;
+
+          onUpdateBed(bed.id, {
+            xCm: nextXCm,
+            yCm: initial.yCm,
+            widthCm: nextWidthCm,
+            depthCm: BALCONY_BOX_WIDTH_CM,
+          });
+          return;
+        }
+
+        const nextDepthCm =
+          mode.handle === "bottom-left"
+            ? initial.depthCm - deltaY / scale
+            : initial.depthCm + deltaY / scale;
+        const nextYCm = mode.handle === "bottom-left" ? initial.yCm + deltaY / scale : initial.yCm;
+
+        onUpdateBed(bed.id, {
+          xCm: initial.xCm,
+          yCm: nextYCm,
+          widthCm: BALCONY_BOX_WIDTH_CM,
+          depthCm: nextDepthCm,
+        });
+        return;
+      }
+
       if (mode.kind === "move") {
         onUpdateBed(bed.id, {
           xCm: initial.xCm + deltaX / scale,
@@ -314,14 +450,14 @@ export function PlannerCanvas({
     window.addEventListener("pointerup", handlePointerUp, { once: true });
   };
 
-  const startPendingPlantDrag = (event: ReactPointerEvent<SVGGraphicsElement>) => {
-    if (tool !== "plant" || !selectedPlantCatalogItemId || !activePendingPlantPosition) {
-      return;
-    }
-
-    const plantRadiusCm = getPlantRadiusCm(selectedPlantCatalogItemId);
+  const startUnplacedPlantDrag = (
+    event: ReactPointerEvent<SVGGraphicsElement>,
+    plant: PlantPlacement,
+  ) => {
+    const plantRadiusCm = getPlantRadiusCm(plant.catalogItemId);
     event.preventDefault();
     event.stopPropagation();
+    onBeginHistoryTransaction();
     event.currentTarget.setPointerCapture(event.pointerId);
 
     const handlePointerMove = (moveEvent: PointerEvent) => {
@@ -330,10 +466,7 @@ export function PlannerCanvas({
         return;
       }
 
-      setPendingPlantPosition({
-        xCm: point.x / scale,
-        yCm: point.y / scale,
-      });
+      onUpdateUnplacedPlant(plant.id, point.x / scale, point.y / scale);
     };
 
     const handlePointerUp = (upEvent: PointerEvent) => {
@@ -341,8 +474,8 @@ export function PlannerCanvas({
       window.removeEventListener("pointerup", handlePointerUp);
 
       const point = toWorldPoint(upEvent.clientX, upEvent.clientY);
-      if (!point || !selectedPlantCatalogItemId) {
-        setPendingPlantPosition(centeredPendingPlantPosition);
+      if (!point) {
+        onCommitHistoryTransaction();
         return;
       }
 
@@ -350,15 +483,16 @@ export function PlannerCanvas({
         xCm: point.x / scale,
         yCm: point.y / scale,
       };
-      const targetBed = project.beds.find((bed) => isPlantInsideBed(placement, bed, plantRadiusCm));
+      const targetBed = resolvePlantBed(placement, project.beds);
 
-      if (targetBed && onAddPlant(targetBed.id, placement.xCm, placement.yCm)) {
+      if (targetBed && onPlaceUnplacedPlant(plant.id, targetBed.id, placement.xCm, placement.yCm)) {
         onSelectBed(targetBed.id);
-        clearSelectedPlant();
+        onCommitHistoryTransaction();
         return;
       }
 
-      setPendingPlantPosition(placement);
+      onUpdateUnplacedPlant(plant.id, placement.xCm, placement.yCm);
+      onCommitHistoryTransaction();
     };
 
     window.addEventListener("pointermove", handlePointerMove);
@@ -388,7 +522,7 @@ export function PlannerCanvas({
         xCm: point.x / scale,
         yCm: point.y / scale,
       };
-      const targetBed = project.beds.find((bed) => isPlantInsideBed(placement, bed, plantRadiusCm));
+      const targetBed = resolvePlantBed(placement, project.beds);
 
       const nextBedId = targetBed?.id ?? currentBedId;
       if (onMovePlant(currentBedId, plant.id, nextBedId, placement.xCm, placement.yCm)) {
@@ -418,7 +552,7 @@ export function PlannerCanvas({
   };
 
   const startBedDrawing = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!project.isSetupComplete || tool === "plant") {
+    if (!project.isSetupComplete) {
       return;
     }
 
@@ -473,7 +607,7 @@ export function PlannerCanvas({
       }
 
       onAddBed({
-        name: `Bed ${project.beds.length + 1}`,
+        name: `Beet ${project.beds.length + 1}`,
         xCm: Math.min(startX, endX),
         yCm: Math.min(startY, endY),
         widthCm,
@@ -527,30 +661,51 @@ export function PlannerCanvas({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">Planner canvas</h2>
-                  <Badge variant="secondary">Setup Balcony</Badge>
+                  <h2 className="text-sm font-semibold">Planungsfläche</h2>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Balcony {project.balcony.widthCm} x {project.balcony.depthCm} cm
+                  Balkon {project.balcony.widthCm} x {project.balcony.depthCm} cm
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  className="h-8 w-8"
+                  variant="outline"
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  aria-label="Rückgängig"
+                  title="Rückgängig"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </Button>
+                <Button
+                  className="h-8 w-8"
+                  variant="outline"
+                  type="button"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  aria-label="Wiederholen"
+                  title="Wiederholen"
+                >
+                  <RotateCw className="h-4 w-4" />
+                </Button>
                 <Button type="button" onClick={onCompleteSetup}>
-                  Start planning
+                  Planung starten
                 </Button>
               </div>
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
-              Use the small window buttons on each balcony edge to add openings. Drag an opening to
-              reposition it, and right-click it for type or remove options.
+              Nutze die kleinen Tür-Symbole an jeder Balkonkante, um Türen oder Fenster hinzuzufügen.
+              Ziehe ein Element zum Verschieben und öffne per Rechtsklick Typ- oder
+              Löschoptionen.
             </p>
           </>
         ) : (
           <>
-            <div className="mt-3 grid gap-3 md:grid-cols-[180px_minmax(220px,320px)_auto] md:items-end">
+            <div className="mt-3 grid gap-3 md:grid-cols-[180px_auto] md:items-end md:justify-between">
               <div className="grid gap-2">
-                <Label htmlFor="plant-item">Plant</Label>
                 <div ref={plantMenuRef} className="relative">
                   <button
                     id="plant-item"
@@ -562,13 +717,9 @@ export function PlannerCanvas({
                     }}
                   >
                     <span
-                      className={cn(
-                        "flex items-center gap-2",
-                        !selectedPlant ? "text-muted-foreground" : undefined,
-                      )}
+                      className={cn("flex items-center gap-2 text-muted-foreground")}
                     >
-                      {selectedPlant ? <PlantLegendMarker item={selectedPlant} /> : null}
-                      <span>{selectedPlant?.name ?? "Choose a plant"}</span>
+                      <span>Pflanze hinzufügen</span>
                     </span>
                     <span className="text-muted-foreground">⌄</span>
                   </button>
@@ -579,12 +730,12 @@ export function PlannerCanvas({
                         type="text"
                         value={plantSearch}
                         onChange={(event) => setPlantSearch(event.target.value)}
-                        placeholder="Search plants"
+                        placeholder="Pflanzen suchen"
                         className="mb-2 h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
                       />
                       <div className="max-h-72 space-y-2 overflow-y-auto">
                         <div>
-                          <div className="px-1.5 py-1 text-xs text-muted-foreground">Fruit</div>
+                          <div className="px-1.5 py-1 text-xs text-muted-foreground">Obst</div>
                           <div className="space-y-1">
                             {filteredFruitItems.length > 0 ? (
                               filteredFruitItems.map((item) => (
@@ -593,9 +744,7 @@ export function PlannerCanvas({
                                   type="button"
                                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                                   onClick={() => {
-                                    onSelectPlant(item.id);
-                                    onSetTool("plant");
-                                    setPendingPlantPosition(centeredPendingPlantPosition);
+                                    addUnplacedPlant(item.id);
                                     setIsPlantMenuOpen(false);
                                     setPlantSearch("");
                                   }}
@@ -606,14 +755,14 @@ export function PlannerCanvas({
                               ))
                             ) : (
                               <div className="px-2 py-1 text-sm text-muted-foreground">
-                                No fruit matches.
+                                Kein Obst gefunden.
                               </div>
                             )}
                           </div>
                         </div>
                         <div>
                           <div className="px-1.5 py-1 text-xs text-muted-foreground">
-                            Vegetables
+                            Gemüse
                           </div>
                           <div className="space-y-1">
                             {filteredVegetableItems.length > 0 ? (
@@ -623,9 +772,7 @@ export function PlannerCanvas({
                                   type="button"
                                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                                   onClick={() => {
-                                    onSelectPlant(item.id);
-                                    onSetTool("plant");
-                                    setPendingPlantPosition(centeredPendingPlantPosition);
+                                    addUnplacedPlant(item.id);
                                     setIsPlantMenuOpen(false);
                                     setPlantSearch("");
                                   }}
@@ -636,7 +783,33 @@ export function PlannerCanvas({
                               ))
                             ) : (
                               <div className="px-2 py-1 text-sm text-muted-foreground">
-                                No vegetables match.
+                                Kein Gemüse gefunden.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="px-1.5 py-1 text-xs text-muted-foreground">Kräuter</div>
+                          <div className="space-y-1">
+                            {filteredHerbItems.length > 0 ? (
+                              filteredHerbItems.map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                                  onClick={() => {
+                                    addUnplacedPlant(item.id);
+                                    setIsPlantMenuOpen(false);
+                                    setPlantSearch("");
+                                  }}
+                                >
+                                  <PlantLegendMarker item={item} />
+                                  <span>{item.name}</span>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="px-2 py-1 text-sm text-muted-foreground">
+                                Keine Kräuter gefunden.
                               </div>
                             )}
                           </div>
@@ -646,7 +819,40 @@ export function PlannerCanvas({
                   ) : null}
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2" />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                  className="h-8 px-3"
+                  variant="outline"
+                  type="button"
+                  onClick={onOpenPlantSummary}
+                >
+                  Pflanzenübersicht
+                </Button>
+                </div>
+                <Button
+                  className="h-8 w-8"
+                  variant="outline"
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  aria-label="Rückgängig"
+                  title="Rückgängig"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </Button>
+                <Button
+                  className="h-8 w-8"
+                  variant="outline"
+                  type="button"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  aria-label="Wiederholen"
+                  title="Wiederholen"
+                >
+                  <RotateCw className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
           </>
         )}
@@ -670,10 +876,11 @@ export function PlannerCanvas({
             viewBox={`${viewBoxMinX} ${viewBoxMinY} ${viewBoxWidth} ${viewBoxHeight}`}
             preserveAspectRatio="xMidYMid meet"
             role="img"
-            aria-label="Balcony planner canvas"
+            aria-label="Balkon-Planungsfläche"
             onPointerDown={(event) => {
               onSelectBed(null);
               onSelectOpening(null);
+              onSelectPlant(null, null);
               setResizeBedId(null);
               startBedDrawing(event);
             }}
@@ -787,6 +994,74 @@ export function PlannerCanvas({
                     </div>
                   </div>
                 </foreignObject>
+                {(
+                  [
+                    {
+                      wall: "top",
+                      x: project.balcony.widthCm * 0.5,
+                      y: 0,
+                    },
+                    {
+                      wall: "right",
+                      x: project.balcony.widthCm,
+                      y: project.balcony.depthCm * 0.5,
+                    },
+                    {
+                      wall: "bottom",
+                      x: project.balcony.widthCm * 0.5,
+                      y: project.balcony.depthCm,
+                    },
+                    {
+                      wall: "left",
+                      x: 0,
+                      y: project.balcony.depthCm * 0.5,
+                    },
+                  ] as const
+                ).map((edge) => (
+                  <foreignObject
+                    key={`box-${edge.wall}`}
+                    x={edge.x * scale - 18}
+                    y={edge.y * scale - 18}
+                    width={36}
+                    height={36}
+                  >
+                    <button
+                      type="button"
+                      title="Balkonkasten hinzufügen"
+                      aria-label="Balkonkasten hinzufügen"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border bg-background/95 text-foreground shadow-sm transition hover:bg-accent"
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const nextBox = createDefaultBalconyBox(
+                          edge.wall,
+                          project.balcony,
+                          project.beds.filter((bed) => isBalconyBoxBed(bed, project.balcony)).length,
+                        );
+                        const availablePosition = findAvailableBalconyBoxPosition(
+                          nextBox,
+                          edge.wall,
+                          project.beds,
+                          project.balcony,
+                          project.openings,
+                        );
+
+                        if (!availablePosition) {
+                          return;
+                        }
+
+                        onAddBed({
+                          ...nextBox,
+                          ...availablePosition,
+                        });
+                      }}
+                    >
+                      <Flower2 className="h-4 w-4" />
+                    </button>
+                  </foreignObject>
+                ))}
               </>
             ) : null}
 
@@ -798,6 +1073,7 @@ export function PlannerCanvas({
                 <g
                   key={opening.id}
                   data-testid={`opening-${opening.id}`}
+                  style={openingsInteractive ? undefined : { pointerEvents: "none" }}
                   onClick={
                     openingsInteractive
                       ? (event) => {
@@ -1105,9 +1381,11 @@ export function PlannerCanvas({
             {project.beds.map((bed) => {
               const isSelected = bed.id === selectedBedId;
               const showResizeOptions = isSelected && resizeBedId === bed.id;
+              const balconyBox = balconyBoxMeasurement(bed, project.balcony);
+              const isBalconyBox = balconyBox !== null;
               return (
                 <g key={bed.id}>
-                  {bedsInteractive ? (
+                  {bedsInteractive && !isBalconyBox ? (
                     <>
                       <rect
                         x={bed.xCm * scale}
@@ -1157,114 +1435,60 @@ export function PlannerCanvas({
                     onClick={
                       bedsInteractive
                         ? (event) => {
+                          event.stopPropagation();
+                          onSelectBed(bed.id);
+                          setResizeBedId(isBalconyBox ? bed.id : null);
+                        }
+                        : undefined
+                    }
+                    onPointerDown={
+                      bedsInteractive && isBalconyBox
+                        ? (event) => startDrag(event, bed, { kind: "move" })
+                        : undefined
+                    }
+                    onContextMenu={
+                      bedsInteractive
+                        ? (event) => {
+                            event.preventDefault();
                             event.stopPropagation();
                             onSelectBed(bed.id);
-                            setResizeBedId(null);
+                            setResizeBedId(isBalconyBox ? bed.id : null);
+                            const bounds = plannerRef.current?.getBoundingClientRect();
+                            setContextMenu({
+                              kind: "bed",
+                              bedId: bed.id,
+                              x: bounds ? event.clientX - bounds.left : event.clientX,
+                              y: bounds ? event.clientY - bounds.top : event.clientY,
+                            });
                           }
                         : undefined
                     }
                   />
-                  <foreignObject
-                    x={(bed.xCm + bed.widthCm / 2) * scale - 44}
-                    y={bed.yCm * scale - 12}
-                    width={88}
-                    height={24}
-                  >
-                    <div
-                      className="flex h-full w-full items-center justify-center"
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onContextMenu={
-                        bedsInteractive
-                          ? (event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              onSelectBed(bed.id);
-                              const bounds = plannerRef.current?.getBoundingClientRect();
-                              setContextMenu({
-                                kind: "bed",
-                                bedId: bed.id,
-                                x: bounds ? event.clientX - bounds.left : event.clientX,
-                                y: bounds ? event.clientY - bounds.top : event.clientY,
-                              });
-                            }
-                          : undefined
-                      }
-                    >
-                      <span className="rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm">
-                        {bed.name}
-                      </span>
-                    </div>
-                  </foreignObject>
-                  {bedsInteractive && showResizeOptions ? (
-                    <foreignObject
-                      x={bed.xCm * scale}
-                      y={(bed.yCm + bed.depthCm + 6) * scale}
-                      width={Math.max(120, bed.widthCm * scale)}
-                      height={40}
-                    >
-                      <div
-                        className="flex w-full items-center justify-center gap-2 rounded-md border bg-background/95 p-1 shadow-sm"
-                        onPointerDown={(event) => event.stopPropagation()}
-                      >
-                        <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                          <span>W</span>
-                          <input
-                            className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
-                            type="text"
-                            inputMode="numeric"
-                            value={bed.widthCm}
-                            onChange={(event) =>
-                              onUpdateBed(bed.id, {
-                                widthCm: Number(event.target.value || 0),
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                    </foreignObject>
-                  ) : null}
-                  {bedsInteractive && showResizeOptions ? (
-                    <foreignObject
-                      x={(bed.xCm + bed.widthCm + 6) * scale}
-                      y={bed.yCm * scale}
-                      width={48}
-                      height={Math.max(56, bed.depthCm * scale)}
-                    >
-                      <div
-                        className="flex h-full items-center justify-center"
-                        onPointerDown={(event) => event.stopPropagation()}
-                      >
-                        <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
-                          <span>H</span>
-                          <input
-                            className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
-                            type="text"
-                            inputMode="numeric"
-                            value={bed.depthCm}
-                            onChange={(event) =>
-                              onUpdateBed(bed.id, {
-                                depthCm: Number(event.target.value || 0),
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                    </foreignObject>
-                  ) : null}
-
                   {bed.plants.map((plant) => {
                     const item = getPlantCatalogItem(plant.catalogItemId);
-                    const plantName = item?.name ?? "Plant";
-                    const plantRadiusCm = item?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
+                    const plantName = item?.name ?? "Pflanze";
+                    const isPlantSelected =
+                      selectedPlantId === plant.id && selectedPlantBedId === bed.id;
+                    const isPlacedInsideAnyBed = project.beds.some(
+                      (candidateBed) =>
+                        plant.xCm >= candidateBed.xCm &&
+                        plant.xCm <= candidateBed.xCm + candidateBed.widthCm &&
+                        plant.yCm >= candidateBed.yCm &&
+                        plant.yCm <= candidateBed.yCm + candidateBed.depthCm,
+                    );
                     return (
                       <g
                         key={plant.id}
                         data-plant-id={plant.id}
                         onPointerDown={
                           bedsInteractive
-                            ? (event) => startPlacedPlantDrag(event, bed, plant)
+                            ? (event) => {
+                                onSelectPlant(bed.id, plant.id);
+                                startPlacedPlantDrag(event, bed, plant);
+                              }
                             : undefined
                         }
+                        onClick={() => onSelectPlant(bed.id, plant.id)}
                         className={
                           bedsInteractive ? "group cursor-grab active:cursor-grabbing" : "group"
                         }
@@ -1273,7 +1497,7 @@ export function PlannerCanvas({
                             ? (event) => {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                onSelectBed(bed.id);
+                                onSelectPlant(bed.id, plant.id);
                                 const bounds = plannerRef.current?.getBoundingClientRect();
                                 setContextMenu({
                                   kind: "plant",
@@ -1299,12 +1523,34 @@ export function PlannerCanvas({
                           yCm={plant.yCm}
                           scale={scale}
                           title={plantName}
+                          outlineClassName={
+                            isPlantSelected
+                              ? undefined
+                              : isPlacedInsideAnyBed
+                                ? "fill-primary/12 stroke-none"
+                                : undefined
+                          }
+                          outlineFill={
+                            isPlantSelected
+                              ? "rgb(37 99 235 / 0.18)"
+                              : isPlacedInsideAnyBed
+                                ? undefined
+                                : "#fbbf24"
+                          }
+                          outlineStroke={
+                            isPlantSelected
+                              ? "#2563eb"
+                              : isPlacedInsideAnyBed
+                                ? undefined
+                                : "#d97706"
+                          }
+                          outlineStrokeWidth={isPlantSelected ? 2 : isPlacedInsideAnyBed ? undefined : 1.5}
                         />
                       </g>
                     );
                   })}
 
-                  {bedsInteractive && isSelected ? (
+                  {bedsInteractive && isSelected && !isBalconyBox ? (
                     <g onPointerDown={(event) => startDrag(event, bed, { kind: "move" })}>
                       <rect
                         x={bed.xCm * scale - 6}
@@ -1327,7 +1573,7 @@ export function PlannerCanvas({
                     </g>
                   ) : null}
 
-                  {bedsInteractive && showResizeOptions
+                  {bedsInteractive && showResizeOptions && !isBalconyBox
                     ? (
                         [
                           { id: "bottom-left", x: bed.xCm, y: bed.yCm + bed.depthCm },
@@ -1355,7 +1601,260 @@ export function PlannerCanvas({
                         />
                       ))
                     : null}
+                </g>
+              );
+            })}
 
+            {project.beds.map((bed) => {
+              const isSelected = bed.id === selectedBedId;
+              const showResizeOptions = isSelected && resizeBedId === bed.id;
+              const balconyBox = balconyBoxMeasurement(bed, project.balcony);
+              const isBalconyBox = balconyBox !== null;
+              const partnerConflicts = getBedPartnerConflicts(
+                getPlantsInsideBed(bed).map((plant) => plant.catalogItemId),
+              );
+              const partnerMatches = getBedPartnerMatches(
+                getPlantsInsideBed(bed).map((plant) => plant.catalogItemId),
+              );
+              const hasPartnerConflict = partnerConflicts.length > 0;
+              const hasPartnerMatch = partnerMatches.length > 0;
+              const bedTooltipContent =
+                hasPartnerConflict || hasPartnerMatch ? (
+                  <div className="space-y-2">
+                    {hasPartnerConflict ? (
+                      <div>
+                        <div className="font-medium">Unverträgliche Nachbarn</div>
+                        <ul className="list-disc pl-4">
+                          {partnerConflicts.map((conflict) => (
+                            <li key={`conflict-${conflict.label}`}>{conflict.label}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {hasPartnerMatch ? (
+                      <div>
+                        <div className="font-medium">Gute Nachbarn</div>
+                        <ul className="list-disc pl-4">
+                          {partnerMatches.map((match) => (
+                            <li key={`match-${match.label}`}>{match.label}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null;
+
+              return (
+                <g key={`${bed.id}-overlay`}>
+                  {bedsInteractive && isSelected && isBalconyBox ? (
+                    <g onPointerDown={(event) => startDrag(event, bed, { kind: "move" })}>
+                      <rect
+                        x={bed.xCm * scale - 6}
+                        y={bed.yCm * scale - 6}
+                        width={12}
+                        height={12}
+                        rx={4}
+                        className="fill-background stroke-border [stroke-width:1.5px]"
+                      />
+                      <foreignObject
+                        x={bed.xCm * scale - 5}
+                        y={bed.yCm * scale - 5}
+                        width={10}
+                        height={10}
+                      >
+                        <div className="pointer-events-none flex h-full w-full items-center justify-center text-muted-foreground">
+                          <Grip className="h-2.5 w-2.5" />
+                        </div>
+                      </foreignObject>
+                    </g>
+                  ) : null}
+
+                  <foreignObject
+                    x={(bed.xCm + bed.widthCm / 2) * scale - 60}
+                    y={bed.yCm * scale - 12}
+                    width={120}
+                    height={24}
+                  >
+                    <div
+                      className="flex h-full w-full items-center justify-center"
+                      onClick={
+                        bedsInteractive
+                          ? (event) => {
+                              event.stopPropagation();
+                              onSelectBed(bed.id);
+                              setResizeBedId(bed.id);
+                            }
+                          : undefined
+                      }
+                      onPointerDown={
+                        bedsInteractive
+                          ? (event) => {
+                              startDrag(event, bed, { kind: "move" });
+                            }
+                          : undefined
+                      }
+                      onContextMenu={
+                        bedsInteractive
+                          ? (event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              onSelectBed(bed.id);
+                              setResizeBedId(bed.id);
+                              const bounds = plannerRef.current?.getBoundingClientRect();
+                              setContextMenu({
+                                kind: "bed",
+                                bedId: bed.id,
+                                x: bounds ? event.clientX - bounds.left : event.clientX,
+                                y: bounds ? event.clientY - bounds.top : event.clientY,
+                              });
+                            }
+                          : undefined
+                      }
+                    >
+                      <span
+                        className="inline-flex cursor-grab items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm active:cursor-grabbing"
+                        onPointerEnter={(event) => {
+                          if (bedTooltipContent) {
+                            updateHoverTooltip(event, bedTooltipContent);
+                          }
+                        }}
+                        onPointerMove={(event) => {
+                          if (bedTooltipContent) {
+                            updateHoverTooltip(event, bedTooltipContent);
+                          }
+                        }}
+                        onPointerLeave={() => setHoverTooltip(null)}
+                      >
+                        {bed.name}
+                        {hasPartnerConflict ? (
+                          <TriangleAlert
+                            className="h-3 w-3 text-amber-500"
+                            aria-label="Unverträgliche Nachbarn"
+                          />
+                        ) : null}
+                        {hasPartnerMatch ? (
+                          <Heart className="h-3 w-3 fill-rose-500 text-rose-500" aria-label="Gute Nachbarn" />
+                        ) : null}
+                      </span>
+                    </div>
+                  </foreignObject>
+
+                  {bedsInteractive && showResizeOptions ? (
+                    isBalconyBox && balconyBox ? (
+                      balconyBox.wall === "top" || balconyBox.wall === "bottom" ? (
+                        <foreignObject
+                          x={(bed.xCm + bed.widthCm / 2) * scale - Math.max(120, bed.widthCm * scale) / 2}
+                          y={((balconyBox.wall === "top" ? bed.yCm : bed.yCm + bed.depthCm) + 8) * scale}
+                          width={Math.max(120, bed.widthCm * scale)}
+                          height={40}
+                        >
+                          <div
+                            className="flex w-full items-center justify-center gap-2 rounded-md border bg-background/95 p-1 shadow-sm"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                              <span>L</span>
+                              <input
+                                className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                                type="text"
+                                inputMode="numeric"
+                                value={bed.widthCm}
+                                onChange={(event) =>
+                                  onUpdateBed(bed.id, {
+                                    widthCm: Number(event.target.value || 0),
+                                    depthCm: BALCONY_BOX_WIDTH_CM,
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                        </foreignObject>
+                      ) : (
+                        <foreignObject
+                          x={((balconyBox.wall === "left" ? bed.xCm : bed.xCm + bed.widthCm) + 8) * scale}
+                          y={(bed.yCm + bed.depthCm / 2) * scale - Math.max(72, bed.depthCm * scale) / 2}
+                          width={48}
+                          height={Math.max(72, bed.depthCm * scale)}
+                        >
+                          <div
+                            className="flex h-full items-center justify-center"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
+                              <span>L</span>
+                              <input
+                                className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                                type="text"
+                                inputMode="numeric"
+                                value={bed.depthCm}
+                                onChange={(event) =>
+                                  onUpdateBed(bed.id, {
+                                    widthCm: BALCONY_BOX_WIDTH_CM,
+                                    depthCm: Number(event.target.value || 0),
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                        </foreignObject>
+                      )
+                    ) : (
+                      <>
+                        <foreignObject
+                          x={bed.xCm * scale}
+                          y={(bed.yCm + bed.depthCm + 6) * scale}
+                          width={Math.max(120, bed.widthCm * scale)}
+                          height={40}
+                        >
+                          <div
+                            className="flex w-full items-center justify-center gap-2 rounded-md border bg-background/95 p-1 shadow-sm"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                              <span>W</span>
+                              <input
+                                className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                                type="text"
+                                inputMode="numeric"
+                                value={bed.widthCm}
+                                onChange={(event) =>
+                                  onUpdateBed(bed.id, {
+                                    widthCm: Number(event.target.value || 0),
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                        </foreignObject>
+                        <foreignObject
+                          x={(bed.xCm + bed.widthCm + 6) * scale}
+                          y={bed.yCm * scale}
+                          width={48}
+                          height={Math.max(56, bed.depthCm * scale)}
+                        >
+                          <div
+                            className="flex h-full items-center justify-center"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
+                              <span>H</span>
+                              <input
+                                className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                                type="text"
+                                inputMode="numeric"
+                                value={bed.depthCm}
+                                onChange={(event) =>
+                                  onUpdateBed(bed.id, {
+                                    depthCm: Number(event.target.value || 0),
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                        </foreignObject>
+                      </>
+                    )
+                  ) : null}
                 </g>
               );
             })}
@@ -1370,39 +1869,50 @@ export function PlannerCanvas({
               />
             ) : null}
 
-            {selectedPlant && activePendingPlantPosition ? (
-              <g
-                onPointerDown={startPendingPlantDrag}
-                className="cursor-grab active:cursor-grabbing"
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const bounds = plannerRef.current?.getBoundingClientRect();
-                  setContextMenu({
-                    kind: "pending-plant",
-                    x: bounds ? event.clientX - bounds.left : event.clientX,
-                    y: bounds ? event.clientY - bounds.top : event.clientY,
-                  });
-                }}
-              >
-                <PlantSvgMarker
-                  item={selectedPlant}
-                  xCm={activePendingPlantPosition.xCm}
-                  yCm={activePendingPlantPosition.yCm}
-                  scale={scale}
-                  title={selectedPlant.name}
-                  outlineClassName="fill-primary/18 stroke-none"
-                />
-                <text
-                  x={activePendingPlantPosition.xCm * scale}
-                  y={(activePendingPlantPosition.yCm + selectedPlant.plantingRadiusCm + 9) * scale}
-                  textAnchor="middle"
-                  className="fill-foreground text-[11px] font-medium"
+            {project.unplacedPlants.map((plant) => {
+              const item = getPlantCatalogItem(plant.catalogItemId);
+              if (!item) {
+                return null;
+              }
+
+              const isPlantSelected = selectedPlantId === plant.id && selectedPlantBedId === null;
+
+              return (
+                <g
+                  key={plant.id}
+                  data-plant-id={plant.id}
+                  onPointerDown={(event) => {
+                    onSelectPlant(null, plant.id);
+                    startUnplacedPlantDrag(event, plant);
+                  }}
+                  onClick={() => onSelectPlant(null, plant.id)}
+                  className="cursor-grab active:cursor-grabbing"
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onSelectPlant(null, plant.id);
+                    const bounds = plannerRef.current?.getBoundingClientRect();
+                    setContextMenu({
+                      kind: "plant",
+                      plantId: plant.id,
+                      x: bounds ? event.clientX - bounds.left : event.clientX,
+                      y: bounds ? event.clientY - bounds.top : event.clientY,
+                    });
+                  }}
                 >
-                  {selectedPlant.name}
-                </text>
-              </g>
-            ) : null}
+                  <PlantSvgMarker
+                    item={item}
+                    xCm={plant.xCm}
+                    yCm={plant.yCm}
+                    scale={scale}
+                    title={item.name}
+                    outlineFill={isPlantSelected ? "rgb(37 99 235 / 0.18)" : "#fbbf24"}
+                    outlineStroke={isPlantSelected ? "#2563eb" : "#d97706"}
+                    outlineStrokeWidth={isPlantSelected ? 2 : 1.5}
+                  />
+                </g>
+              );
+            })}
             {!project.isSetupComplete
               ? (
                   [
@@ -1460,7 +1970,7 @@ export function PlannerCanvas({
             >
               {contextMenu.kind === "opening" ? (
                 <>
-                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Type</div>
+                  <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Typ</div>
                   {(["door", "window"] as const).map((kind) => (
                     <button
                       key={kind}
@@ -1471,7 +1981,7 @@ export function PlannerCanvas({
                         setContextMenu(null);
                       }}
                     >
-                      <span className="capitalize">{kind}</span>
+                      <span>{kind === "door" ? "Tür" : "Fenster"}</span>
                       {project.openings.find((opening) => opening.id === contextMenu.openingId)
                         ?.kind === kind
                         ? "✓"
@@ -1487,7 +1997,7 @@ export function PlannerCanvas({
                       setContextMenu(null);
                     }}
                   >
-                    Remove opening
+                    Öffnung entfernen
                   </button>
                 </>
               ) : null}
@@ -1501,7 +2011,7 @@ export function PlannerCanvas({
                       bed &&
                       bed.plants.length > 0 &&
                       !window.confirm(
-                        "This bed contains plants. Remove the bed and all plants in it?",
+                        "Dieses Beet enthält Pflanzen. Beet und alle enthaltenen Pflanzen entfernen?",
                       )
                     ) {
                       return;
@@ -1511,7 +2021,7 @@ export function PlannerCanvas({
                     setContextMenu(null);
                   }}
                 >
-                  Remove bed
+                  Beet entfernen
                 </button>
               ) : null}
               {contextMenu.kind === "plant" ? (
@@ -1521,7 +2031,9 @@ export function PlannerCanvas({
                     className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
                     onClick={() => {
                       const bed = project.beds.find((entry) => entry.id === contextMenu.bedId);
-                      const plant = bed?.plants.find((entry) => entry.id === contextMenu.plantId);
+                      const plant = contextMenu.bedId
+                        ? bed?.plants.find((entry) => entry.id === contextMenu.plantId)
+                        : project.unplacedPlants.find((entry) => entry.id === contextMenu.plantId);
                       if (!plant) {
                         return;
                       }
@@ -1530,32 +2042,36 @@ export function PlannerCanvas({
                       setContextMenu(null);
                     }}
                   >
-                    Duplicate plant
+                    Pflanze duplizieren
                   </button>
                   <button
                     type="button"
                     className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
                     onClick={() => {
-                      onRemovePlant(contextMenu.bedId!, contextMenu.plantId!);
+                      if (contextMenu.bedId) {
+                        onRemovePlant(contextMenu.bedId, contextMenu.plantId!);
+                      } else {
+                        onRemoveUnplacedPlant(contextMenu.plantId!);
+                      }
                       setContextMenu(null);
                     }}
                   >
-                    Remove plant
+                    Pflanze entfernen
                   </button>
                 </>
               ) : null}
-              {contextMenu.kind === "pending-plant" ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
-                  onClick={() => {
-                    clearSelectedPlant();
-                    setContextMenu(null);
-                  }}
-                >
-                  Remove plant
-                </button>
-              ) : null}
+            </div>
+          ) : null}
+          {hoverTooltip ? (
+            <div
+              className="pointer-events-none absolute z-30 max-w-64 rounded-md border bg-background px-2 py-1 text-xs text-foreground shadow-lg"
+              style={{
+                left: hoverTooltip.x,
+                top: hoverTooltip.y - 12,
+                transform: "translate(-50%, -100%)",
+              }}
+            >
+              {hoverTooltip.content}
             </div>
           ) : null}
         </div>

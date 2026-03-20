@@ -1,87 +1,40 @@
+import { BookOpenText, Copy, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { PlantSummaryDialog } from "./PlantSummaryDialog";
 import type { Project } from "../types";
+import { getProjectDisplayName } from "../utils/project";
 
 interface ProjectListProps {
   projects: Project[];
-  onCreate: (name?: string) => void;
   onOpen: (projectId: string) => void;
   onDuplicate: (projectId: string) => void;
   onDelete: (projectId: string) => void;
-  onRename: (projectId: string, name: string) => void;
 }
 
-export function ProjectList({
-  projects,
-  onCreate,
-  onOpen,
-  onDuplicate,
-  onDelete,
-  onRename,
-}: ProjectListProps) {
-  const [newProjectName, setNewProjectName] = useState("");
-
+export function ProjectList({ projects, onOpen, onDuplicate, onDelete }: ProjectListProps) {
   return (
-    <section className="mx-auto grid max-w-6xl gap-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Balcony Garden Planner</CardTitle>
-          <CardDescription>
-            Define your balcony, add openings, place beds, and arrange fruits and vegetables in a 2D
-            planner.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="flex flex-col gap-3 md:flex-row md:items-end"
-            onSubmit={(event) => {
-              event.preventDefault();
-              onCreate(newProjectName || undefined);
-              setNewProjectName("");
-            }}
-          >
-            <div className="grid flex-1 gap-2">
-              <Label htmlFor="new-project-name">Project name</Label>
-              <Input
-                id="new-project-name"
-                aria-label="New project name"
-                value={newProjectName}
-                onChange={(event) => setNewProjectName(event.target.value)}
-                placeholder="My Sunny Balcony"
-              />
-            </div>
-            <Button type="submit">Create project</Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Saved Projects</CardTitle>
-          <CardDescription>{projects.length} total</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {projects.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No saved plans yet.</p>
-          ) : (
-            <ul className="grid gap-3">
-              {projects.map((project) => (
-                <ProjectRow
-                  key={project.id}
-                  project={project}
-                  onOpen={onOpen}
-                  onDuplicate={onDuplicate}
-                  onDelete={onDelete}
-                  onRename={onRename}
-                />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+    <section className="mx-auto max-w-6xl">
+      {projects.length === 0 ? (
+        <Card className="border-dashed">
+          <CardContent className="p-8 text-sm text-muted-foreground">
+            Noch keine gespeicherten Pläne.
+          </CardContent>
+        </Card>
+      ) : (
+        <ul className="grid gap-4 md:grid-cols-2">
+          {projects.map((project) => (
+            <ProjectRow
+              key={project.id}
+              project={project}
+              onOpen={onOpen}
+              onDuplicate={onDuplicate}
+              onDelete={onDelete}
+            />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -91,44 +44,82 @@ interface ProjectRowProps {
   onOpen: (projectId: string) => void;
   onDuplicate: (projectId: string) => void;
   onDelete: (projectId: string) => void;
-  onRename: (projectId: string, name: string) => void;
 }
 
-function ProjectRow({ project, onOpen, onDuplicate, onDelete, onRename }: ProjectRowProps) {
-  const [draftName, setDraftName] = useState(project.name);
+function ProjectRow({ project, onOpen, onDuplicate, onDelete }: ProjectRowProps) {
+  const [isPlantSummaryOpen, setIsPlantSummaryOpen] = useState(false);
 
   return (
-    <li className="rounded-xl border bg-card">
-      <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-        <div className="grid gap-2">
-          <Label htmlFor={`project-${project.id}`}>Project name</Label>
-          <Input
-            id={`project-${project.id}`}
-            aria-label={`Rename ${project.name}`}
-            value={draftName}
-            onChange={(event) => setDraftName(event.target.value)}
-            onBlur={() => onRename(project.id, draftName)}
-          />
-          <p className="text-sm text-muted-foreground">
-            Updated{" "}
-            {new Date(project.updatedAt).toLocaleString([], {
+    <li>
+      <Card>
+        <CardHeader className="pb-0">
+          <button
+            type="button"
+            className="-mx-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onOpen(project.id)}
+          >
+            <CardTitle>{getProjectDisplayName(project)}</CardTitle>
+          </button>
+        </CardHeader>
+        <CardContent className="flex h-full flex-col gap-4 p-5">
+          <div className="grid gap-2">
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">
+                {project.isSetupComplete ? "Planung begonnen" : "Balkon noch nicht eingerichtet"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span>
+                {project.balcony.widthCm} × {project.balcony.depthCm} cm
+              </span>
+              <span>{project.beds.length} Beete</span>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="justify-between gap-3">
+          <span className="text-sm text-muted-foreground">
+            Aktualisiert{" "}
+            {new Date(project.updatedAt).toLocaleString("de-DE", {
               dateStyle: "medium",
               timeStyle: "short",
             })}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="outline" type="button" onClick={() => onOpen(project.id)}>
-            Open
-          </Button>
-          <Button variant="outline" type="button" onClick={() => onDuplicate(project.id)}>
-            Duplicate
-          </Button>
-          <Button variant="destructive" type="button" onClick={() => onDelete(project.id)}>
-            Delete
-          </Button>
-        </div>
-      </div>
+          </span>
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              aria-label={`${getProjectDisplayName(project)} Pflanzenübersicht anzeigen`}
+              variant="outline"
+              size="icon"
+              type="button"
+              onClick={() => setIsPlantSummaryOpen(true)}
+            >
+              <BookOpenText className="size-4" />
+            </Button>
+            <Button
+              aria-label={`${getProjectDisplayName(project)} duplizieren`}
+              variant="outline"
+              size="icon"
+              type="button"
+              onClick={() => onDuplicate(project.id)}
+            >
+              <Copy className="size-4" />
+            </Button>
+            <Button
+              aria-label={`${getProjectDisplayName(project)} löschen`}
+              variant="destructive"
+              size="icon"
+              type="button"
+              onClick={() => onDelete(project.id)}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        </CardFooter>
+      </Card>
+      <PlantSummaryDialog
+        open={isPlantSummaryOpen}
+        onOpenChange={setIsPlantSummaryOpen}
+        project={project}
+      />
     </li>
   );
 }

@@ -1,13 +1,13 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { getPlantCatalogItem, plantCatalog } from "../data/catalog";
+import { getPlantCatalogItem } from "../data/catalog";
 import type { Balcony, Bed, Opening, PlannerTool, PlantPlacement, Project } from "../types";
 import {
   bedConflicts,
   clampOpening,
   DEFAULT_PLANTING_RADIUS_CM,
   findAvailableBedPosition,
-  isPlantInsideBalcony,
+  findAvailablePlantPosition,
   isPlantInsideBed,
 } from "../utils/geometry";
 import {
@@ -15,6 +15,7 @@ import {
   createDefaultOpening,
   createEmptyProject,
   generateId,
+  getProjectDisplayName,
 } from "../utils/project";
 
 interface PlannerState {
@@ -24,6 +25,8 @@ interface PlannerState {
   historyDrafts: Record<string, Project>;
   selectedBedId: string | null;
   selectedOpeningId: string | null;
+  selectedPlantId: string | null;
+  selectedPlantBedId: string | null;
   selectedPlantCatalogItemId: string | null;
   tool: PlannerTool;
   errorMessage: string | null;
@@ -38,7 +41,10 @@ interface PlannerState {
   updateBed: (bedId: string, updates: Partial<Bed>) => boolean;
   removeBed: (bedId: string) => void;
   selectBed: (bedId: string | null) => void;
-  addPlantToBed: (bedId: string, placement: Omit<PlantPlacement, "id">) => boolean;
+  addUnplacedPlant: (catalogItemId: string, xCm: number, yCm: number) => string | null;
+  updateUnplacedPlant: (plantId: string, xCm: number, yCm: number) => boolean;
+  placeUnplacedPlant: (plantId: string, bedId: string, xCm: number, yCm: number) => boolean;
+  removeUnplacedPlant: (plantId: string) => void;
   movePlant: (
     sourceBedId: string,
     plantId: string,
@@ -47,7 +53,8 @@ interface PlannerState {
     yCm: number,
   ) => boolean;
   removePlant: (bedId: string, plantId: string) => void;
-  setSelectedPlantCatalogItemId: (catalogId: string | null) => void;
+  selectPlant: (bedId: string | null, plantId: string | null) => void;
+  setSelectedPlantCatalogItemId: (catalogItemId: string | null) => void;
   addOpening: (updates?: Partial<Opening>) => void;
   updateOpening: (openingId: string, updates: Partial<Opening>) => void;
   removeOpening: (openingId: string) => void;
@@ -90,30 +97,40 @@ const storage =
     ? undefined
     : createJSONStorage<PersistedPlannerState>(() => localStorage);
 
-const updateProject = (
-  state: PlannerState,
-  updater: (project: Project) => Project,
-): Partial<PlannerState> => {
-  if (!state.activeProjectId) {
-    return {};
-  }
-
-  return {
-    projects: state.projects.map((project) =>
-      project.id === state.activeProjectId ? timestampProject(updater(project)) : project,
-    ),
-  };
-};
-
 const normalizeDimension = (value: number) => Math.max(0, Math.round(value));
 
 const getPlantRadiusCm = (catalogItemId: string) =>
   getPlantCatalogItem(catalogItemId)?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
 
+const normalizeProject = (project: Project): Project => ({
+  ...project,
+  unplacedPlants: project.unplacedPlants ?? [],
+});
+
+const resolveSelectedPlant = (
+  project: Project,
+  selectedPlantBedId: string | null,
+  selectedPlantId: string | null,
+) => {
+  if (!selectedPlantId) {
+    return null;
+  }
+
+  if (selectedPlantBedId) {
+    const bed = project.beds.find((entry) => entry.id === selectedPlantBedId);
+    const plant = bed?.plants.find((entry) => entry.id === selectedPlantId);
+    return plant ? { bedId: bed!.id, plantId: plant.id } : null;
+  }
+
+  const plant = project.unplacedPlants.find((entry) => entry.id === selectedPlantId);
+  return plant ? { bedId: null, plantId: plant.id } : null;
+};
+
 const getProjectHistory = (state: PlannerState, projectId: string | null): ProjectHistory =>
   (projectId ? state.projectHistories[projectId] : undefined) ?? EMPTY_HISTORY;
 
-const projectsMatch = (left: Project, right: Project) => JSON.stringify(left) === JSON.stringify(right);
+const projectsMatch = (left: Project, right: Project) =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 const withProjectSnapshot = (state: PlannerState, project: Project): PlannerState["projects"] =>
   state.projects.map((entry) => (entry.id === project.id ? project : entry));
@@ -132,7 +149,7 @@ const updateActiveProjectState = (
     return {};
   }
 
-  const nextProjectState = updater(currentProject);
+  const nextProjectState = updater(normalizeProject(currentProject));
   if (projectsMatch(nextProjectState, currentProject)) {
     return {};
   }
@@ -170,7 +187,9 @@ export const usePlannerStore = create<PlannerState>()(
       historyDrafts: {},
       selectedBedId: null,
       selectedOpeningId: null,
-      selectedPlantCatalogItemId: plantCatalog[0]?.id ?? null,
+      selectedPlantId: null,
+      selectedPlantBedId: null,
+      selectedPlantCatalogItemId: null,
       tool: "select",
       errorMessage: null,
       createProject: (name) =>
@@ -185,6 +204,8 @@ export const usePlannerStore = create<PlannerState>()(
             activeProjectId: project.id,
             selectedBedId: null,
             selectedOpeningId: null,
+            selectedPlantId: null,
+            selectedPlantBedId: null,
             tool: "select",
             errorMessage: null,
           };
@@ -199,11 +220,12 @@ export const usePlannerStore = create<PlannerState>()(
           const duplicate: Project = {
             ...source,
             id: generateId(),
-            name: `${source.name} Copy`,
+            name: `${getProjectDisplayName(source)} Kopie`,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             isSetupComplete: false,
             beds: [],
+            unplacedPlants: [],
           };
 
           return {
@@ -215,6 +237,9 @@ export const usePlannerStore = create<PlannerState>()(
             activeProjectId: duplicate.id,
             selectedBedId: null,
             selectedOpeningId: null,
+            selectedPlantId: null,
+            selectedPlantBedId: null,
+            tool: "select",
           };
         }),
       renameProject: (projectId, name) =>
@@ -234,8 +259,10 @@ export const usePlannerStore = create<PlannerState>()(
           const projects = state.projects.filter((project) => project.id !== projectId);
           const activeProjectId =
             state.activeProjectId === projectId ? (projects[0]?.id ?? null) : state.activeProjectId;
-          const { [projectId]: _removedHistory, ...projectHistories } = state.projectHistories;
-          const { [projectId]: _removedDraft, ...historyDrafts } = state.historyDrafts;
+          const projectHistories = { ...state.projectHistories };
+          const historyDrafts = { ...state.historyDrafts };
+          delete projectHistories[projectId];
+          delete historyDrafts[projectId];
           return {
             projects,
             projectHistories,
@@ -243,6 +270,8 @@ export const usePlannerStore = create<PlannerState>()(
             activeProjectId,
             selectedBedId: null,
             selectedOpeningId: null,
+            selectedPlantId: null,
+            selectedPlantBedId: null,
           };
         }),
       openProject: (projectId) =>
@@ -250,6 +279,9 @@ export const usePlannerStore = create<PlannerState>()(
           activeProjectId: projectId,
           selectedBedId: null,
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
+          tool: "select",
           errorMessage: null,
         }),
       closeProject: () =>
@@ -257,6 +289,9 @@ export const usePlannerStore = create<PlannerState>()(
           activeProjectId: null,
           selectedBedId: null,
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
+          tool: "select",
           errorMessage: null,
         }),
       updateBalcony: (updates) =>
@@ -264,28 +299,28 @@ export const usePlannerStore = create<PlannerState>()(
           updateActiveProjectState(
             state,
             (project) => {
-            if (project.isSetupComplete) {
-              return project;
-            }
-            const balcony = {
-              widthCm: normalizeDimension(updates.widthCm ?? project.balcony.widthCm),
-              depthCm: normalizeDimension(updates.depthCm ?? project.balcony.depthCm),
-            };
+              if (project.isSetupComplete) {
+                return project;
+              }
+              const balcony = {
+                widthCm: normalizeDimension(updates.widthCm ?? project.balcony.widthCm),
+                depthCm: normalizeDimension(updates.depthCm ?? project.balcony.depthCm),
+              };
 
-            return {
-              ...project,
-              balcony,
-              beds: project.beds.filter(
-                (bed) =>
-                  !bedConflicts(
-                    bed,
-                    project.beds.filter((entry) => entry.id !== bed.id),
-                    balcony,
-                    project.openings,
-                  ),
-              ),
-              openings: project.openings.map((opening) => clampOpening(opening, balcony)),
-            };
+              return {
+                ...project,
+                balcony,
+                beds: project.beds.filter(
+                  (bed) =>
+                    !bedConflicts(
+                      bed,
+                      project.beds.filter((entry) => entry.id !== bed.id),
+                      balcony,
+                      project.openings,
+                    ),
+                ),
+                openings: project.openings.map((opening) => clampOpening(opening, balcony)),
+              };
             },
             {
               recordHistory: !state.historyDrafts[state.activeProjectId ?? ""],
@@ -306,7 +341,7 @@ export const usePlannerStore = create<PlannerState>()(
         }
 
         if (!activeProject.isSetupComplete) {
-          set({ errorMessage: "Finish balcony setup before adding beds." });
+          set({ errorMessage: "Schließe zuerst die Balkoneinrichtung ab, bevor du Beete hinzufügst." });
           return false;
         }
 
@@ -343,7 +378,7 @@ export const usePlannerStore = create<PlannerState>()(
         if (
           bedConflicts(candidate, activeProject.beds, activeProject.balcony, activeProject.openings)
         ) {
-          set({ errorMessage: "No room for another bed with the current balcony layout." });
+          set({ errorMessage: "Mit dem aktuellen Balkonlayout ist kein Platz für ein weiteres Beet." });
           return false;
         }
 
@@ -354,6 +389,8 @@ export const usePlannerStore = create<PlannerState>()(
           })),
           selectedBedId: candidate.id,
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
           tool: "select",
           errorMessage: null,
         }));
@@ -369,7 +406,7 @@ export const usePlannerStore = create<PlannerState>()(
         }
 
         if (!project.isSetupComplete) {
-          set({ errorMessage: "Finish balcony setup before editing beds." });
+          set({ errorMessage: "Schließe zuerst die Balkoneinrichtung ab, bevor du Beete bearbeitest." });
           return false;
         }
 
@@ -382,12 +419,27 @@ export const usePlannerStore = create<PlannerState>()(
           depthCm: Math.round(updates.depthCm ?? existingBed.depthCm),
         };
 
+        if (
+          bedConflicts(
+            candidate,
+            project.beds.filter((bed) => bed.id !== bedId),
+            project.balcony,
+            project.openings,
+          )
+        ) {
+          set({
+            errorMessage:
+              "Beete müssen innerhalb des Balkons bleiben, außer es sind 20-cm-Balkonkästen an einer Wand ohne Öffnungen.",
+          });
+          return false;
+        }
+
         set((currentState) => ({
           ...updateActiveProjectState(
             currentState,
             (currentProject) => ({
-            ...currentProject,
-            beds: currentProject.beds.map((bed) => (bed.id === bedId ? candidate : bed)),
+              ...currentProject,
+              beds: currentProject.beds.map((bed) => (bed.id === bedId ? candidate : bed)),
             }),
             {
               recordHistory: !currentState.historyDrafts[currentState.activeProjectId ?? ""],
@@ -411,45 +463,133 @@ export const usePlannerStore = create<PlannerState>()(
         set({
           selectedBedId: bedId,
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
         }),
-      addPlantToBed: (bedId, placement) => {
+      addUnplacedPlant: (catalogItemId, xCm, yCm) => {
         const state = get();
         const project = state.projects.find((entry) => entry.id === state.activeProjectId);
-        const bed = project?.beds.find((entry) => entry.id === bedId);
 
-        if (!project || !bed) {
-          return false;
+        if (!project) {
+          return null;
         }
 
         if (!project.isSetupComplete) {
-          set({ errorMessage: "Finish balcony setup before placing plants." });
-          return false;
+          set({ errorMessage: "Schließe zuerst die Balkoneinrichtung ab, bevor du Pflanzen platzierst." });
+          return null;
         }
 
-        const catalogItem = getPlantCatalogItem(placement.catalogItemId);
-        const plantRadiusCm = catalogItem?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
-        if (!isPlantInsideBed(placement, bed, plantRadiusCm)) {
-          set({ errorMessage: "Plants must stay inside the selected bed." });
-          return false;
-        }
+        const plant: PlantPlacement = {
+          id: generateId(),
+          catalogItemId,
+          xCm,
+          yCm,
+        };
 
         set((currentState) => ({
           ...updateActiveProjectState(currentState, (currentProject) => ({
             ...currentProject,
-            beds: currentProject.beds.map((entry) =>
-              entry.id === bedId
-                ? {
-                    ...entry,
-                    plants: [...entry.plants, { ...placement, id: generateId() }],
-                  }
-                : entry,
-            ),
+            unplacedPlants: [...currentProject.unplacedPlants, plant],
           })),
+          errorMessage: null,
+        }));
+
+        return plant.id;
+      },
+      updateUnplacedPlant: (plantId, xCm, yCm) => {
+        const state = get();
+        const project = state.projects.find((entry) => entry.id === state.activeProjectId);
+        if (!project?.unplacedPlants.some((plant) => plant.id === plantId)) {
+          return false;
+        }
+
+        set((currentState) => ({
+          ...updateActiveProjectState(
+            currentState,
+            (currentProject) => ({
+              ...currentProject,
+              unplacedPlants: currentProject.unplacedPlants.map((plant) =>
+                plant.id === plantId ? { ...plant, xCm, yCm } : plant,
+              ),
+            }),
+            {
+              recordHistory: !currentState.historyDrafts[currentState.activeProjectId ?? ""],
+            },
+          ),
           errorMessage: null,
         }));
 
         return true;
       },
+      placeUnplacedPlant: (plantId, bedId, xCm, yCm) => {
+        const state = get();
+        const project = state.projects.find((entry) => entry.id === state.activeProjectId);
+        const bed = project?.beds.find((entry) => entry.id === bedId);
+        const plant = project?.unplacedPlants.find((entry) => entry.id === plantId);
+
+        if (!project || !bed || !plant) {
+          return false;
+        }
+
+        const plantRadiusCm = getPlantRadiusCm(plant.catalogItemId);
+        const placement = { xCm, yCm };
+        if (!isPlantInsideBed(placement, bed, plantRadiusCm)) {
+          set({ errorMessage: "Pflanzen müssen innerhalb des ausgewählten Beets bleiben." });
+          return false;
+        }
+
+        const resolvedPlacement = findAvailablePlantPosition(
+          placement,
+          bed,
+          plantRadiusCm,
+          bed.plants,
+          getPlantRadiusCm,
+        );
+        if (!resolvedPlacement) {
+          set({ errorMessage: "In diesem Beet ist kein Platz für eine weitere Pflanze." });
+          return false;
+        }
+
+        set((currentState) => ({
+          ...updateActiveProjectState(
+            currentState,
+            (currentProject) => ({
+              ...currentProject,
+              unplacedPlants: currentProject.unplacedPlants.filter((entry) => entry.id !== plantId),
+              beds: currentProject.beds.map((entry) =>
+                entry.id === bedId
+                  ? {
+                      ...entry,
+                      plants: [
+                        ...entry.plants,
+                        {
+                          ...plant,
+                          ...resolvedPlacement,
+                        },
+                      ],
+                    }
+                  : entry,
+              ),
+            }),
+            {
+              recordHistory: !currentState.historyDrafts[currentState.activeProjectId ?? ""],
+            },
+          ),
+          errorMessage: null,
+        }));
+
+        return true;
+      },
+      removeUnplacedPlant: (plantId) =>
+        set((state) => ({
+          ...updateActiveProjectState(state, (project) => ({
+            ...project,
+            unplacedPlants: project.unplacedPlants.filter((plant) => plant.id !== plantId),
+          })),
+          selectedPlantId: state.selectedPlantId === plantId ? null : state.selectedPlantId,
+          selectedPlantBedId:
+            state.selectedPlantId === plantId ? null : state.selectedPlantBedId,
+        })),
       movePlant: (sourceBedId, plantId, targetBedId, xCm, yCm) => {
         const state = get();
         const project = state.projects.find((entry) => entry.id === state.activeProjectId);
@@ -462,14 +602,7 @@ export const usePlannerStore = create<PlannerState>()(
         }
 
         if (!project.isSetupComplete) {
-          set({ errorMessage: "Finish balcony setup before moving plants." });
-          return false;
-        }
-
-        const catalogItem = getPlantCatalogItem(plant.catalogItemId);
-        const plantRadiusCm = catalogItem?.plantingRadiusCm ?? DEFAULT_PLANTING_RADIUS_CM;
-        if (!isPlantInsideBalcony({ xCm, yCm }, project.balcony, plantRadiusCm)) {
-          set({ errorMessage: "Plants must stay inside the balcony." });
+          set({ errorMessage: "Schließe zuerst die Balkoneinrichtung ab, bevor du Pflanzen verschiebst." });
           return false;
         }
 
@@ -477,39 +610,41 @@ export const usePlannerStore = create<PlannerState>()(
           ...updateActiveProjectState(
             currentState,
             (currentProject) => ({
-            ...currentProject,
-            beds: currentProject.beds.map((bed) => {
-              if (sourceBedId === targetBedId && bed.id === sourceBedId) {
-                return {
-                  ...bed,
-                  plants: bed.plants.map((entry) =>
-                    entry.id === plantId ? { ...entry, xCm, yCm } : entry,
-                  ),
-                };
-              }
+              ...currentProject,
+              beds: currentProject.beds.map((bed) => {
+                if (sourceBedId === targetBedId && bed.id === sourceBedId) {
+                  return {
+                    ...bed,
+                    plants: bed.plants.map((entry) =>
+                      entry.id === plantId ? { ...entry, xCm, yCm } : entry,
+                    ),
+                  };
+                }
 
-              if (bed.id === sourceBedId) {
-                return {
-                  ...bed,
-                  plants: bed.plants.filter((entry) => entry.id !== plantId),
-                };
-              }
+                if (bed.id === sourceBedId) {
+                  return {
+                    ...bed,
+                    plants: bed.plants.filter((entry) => entry.id !== plantId),
+                  };
+                }
 
-              if (bed.id === targetBedId) {
-                return {
-                  ...bed,
-                  plants: [...bed.plants, { ...plant, xCm, yCm }],
-                };
-              }
+                if (bed.id === targetBedId) {
+                  return {
+                    ...bed,
+                    plants: [...bed.plants, { ...plant, xCm, yCm }],
+                  };
+                }
 
-              return bed;
-            }),
+                return bed;
+              }),
             }),
             {
               recordHistory: !currentState.historyDrafts[currentState.activeProjectId ?? ""],
             },
           ),
           selectedBedId: targetBedId,
+          selectedPlantId: plantId,
+          selectedPlantBedId: targetBedId,
           errorMessage: null,
         }));
 
@@ -528,10 +663,20 @@ export const usePlannerStore = create<PlannerState>()(
                 : bed,
             ),
           })),
+          selectedPlantId: state.selectedPlantId === plantId ? null : state.selectedPlantId,
+          selectedPlantBedId:
+            state.selectedPlantId === plantId ? null : state.selectedPlantBedId,
         })),
-      setSelectedPlantCatalogItemId: (catalogId) =>
+      selectPlant: (bedId, plantId) =>
         set({
-          selectedPlantCatalogItemId: catalogId,
+          selectedPlantId: plantId,
+          selectedPlantBedId: bedId,
+          selectedBedId: bedId,
+          selectedOpeningId: null,
+        }),
+      setSelectedPlantCatalogItemId: (catalogItemId) =>
+        set({
+          selectedPlantCatalogItemId: catalogItemId,
         }),
       addOpening: (updates) =>
         set((state) => {
@@ -544,7 +689,7 @@ export const usePlannerStore = create<PlannerState>()(
           );
           if (!activeProject || activeProject.isSetupComplete) {
             return activeProject
-              ? { errorMessage: "Balcony setup is locked for this project." }
+              ? { errorMessage: "Die Balkoneinrichtung ist für dieses Projekt gesperrt." }
               : state;
           }
 
@@ -559,6 +704,9 @@ export const usePlannerStore = create<PlannerState>()(
             })),
             selectedOpeningId: opening.id,
             selectedBedId: null,
+            selectedPlantId: null,
+            selectedPlantBedId: null,
+            tool: "select",
             errorMessage: null,
           };
         }),
@@ -567,24 +715,24 @@ export const usePlannerStore = create<PlannerState>()(
           ...updateActiveProjectState(
             state,
             (project) => {
-            if (project.isSetupComplete) {
-              return project;
-            }
-            const openings = project.openings.map((opening) =>
-              opening.id === openingId
-                ? clampOpening(
-                    {
-                      ...opening,
-                      ...updates,
-                    },
-                    project.balcony,
-                  )
-                : opening,
-            );
-            return {
-              ...project,
-              openings,
-            };
+              if (project.isSetupComplete) {
+                return project;
+              }
+              const openings = project.openings.map((opening) =>
+                opening.id === openingId
+                  ? clampOpening(
+                      {
+                        ...opening,
+                        ...updates,
+                      },
+                      project.balcony,
+                    )
+                  : opening,
+              );
+              return {
+                ...project,
+                openings,
+              };
             },
             {
               recordHistory: !state.historyDrafts[state.activeProjectId ?? ""],
@@ -598,7 +746,7 @@ export const usePlannerStore = create<PlannerState>()(
             (project) => project.id === state.activeProjectId,
           );
           if (activeProject?.isSetupComplete) {
-            return { errorMessage: "Balcony setup is locked for this project." };
+            return { errorMessage: "Die Balkoneinrichtung ist für dieses Projekt gesperrt." };
           }
 
           return {
@@ -614,6 +762,8 @@ export const usePlannerStore = create<PlannerState>()(
         set({
           selectedOpeningId: openingId,
           selectedBedId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
         }),
       completeSetup: () => {
         const state = get();
@@ -625,7 +775,7 @@ export const usePlannerStore = create<PlannerState>()(
 
         if (project.balcony.widthCm <= 0 || project.balcony.depthCm <= 0) {
           set({
-            errorMessage: "Set a balcony width and depth greater than zero before continuing.",
+            errorMessage: "Lege vor dem Fortfahren eine Balkonbreite und -tiefe größer als null fest.",
           });
           return false;
         }
@@ -636,6 +786,8 @@ export const usePlannerStore = create<PlannerState>()(
             isSetupComplete: true,
           })),
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
           tool: "select",
           errorMessage: null,
         }));
@@ -650,6 +802,8 @@ export const usePlannerStore = create<PlannerState>()(
           })),
           selectedBedId: null,
           selectedOpeningId: null,
+          selectedPlantId: null,
+          selectedPlantBedId: null,
           tool: "select",
           errorMessage: null,
         })),
@@ -715,6 +869,12 @@ export const usePlannerStore = create<PlannerState>()(
             return {};
           }
 
+          const selectedPlant = resolveSelectedPlant(
+            previousProject,
+            state.selectedPlantBedId,
+            state.selectedPlantId,
+          );
+
           return {
             projects: withProjectSnapshot(state, previousProject),
             projectHistories: {
@@ -725,16 +885,20 @@ export const usePlannerStore = create<PlannerState>()(
               },
             },
             historyDrafts: Object.fromEntries(
-              Object.entries(state.historyDrafts).filter(([entryProjectId]) => entryProjectId !== projectId),
+              Object.entries(state.historyDrafts).filter(
+                ([entryProjectId]) => entryProjectId !== projectId,
+              ),
             ),
-            selectedBedId:
-              previousProject.beds.some((bed) => bed.id === state.selectedBedId)
-                ? state.selectedBedId
-                : null,
-            selectedOpeningId:
-              previousProject.openings.some((opening) => opening.id === state.selectedOpeningId)
-                ? state.selectedOpeningId
-                : null,
+            selectedBedId: previousProject.beds.some((bed) => bed.id === state.selectedBedId)
+              ? state.selectedBedId
+              : null,
+            selectedOpeningId: previousProject.openings.some(
+              (opening) => opening.id === state.selectedOpeningId,
+            )
+              ? state.selectedOpeningId
+              : null,
+            selectedPlantId: selectedPlant?.plantId ?? null,
+            selectedPlantBedId: selectedPlant?.bedId ?? null,
             tool: previousProject.isSetupComplete ? state.tool : "select",
             errorMessage: null,
           };
@@ -753,6 +917,12 @@ export const usePlannerStore = create<PlannerState>()(
             return {};
           }
 
+          const selectedPlant = resolveSelectedPlant(
+            nextProject,
+            state.selectedPlantBedId,
+            state.selectedPlantId,
+          );
+
           return {
             projects: withProjectSnapshot(state, nextProject),
             projectHistories: {
@@ -763,14 +933,21 @@ export const usePlannerStore = create<PlannerState>()(
               },
             },
             historyDrafts: Object.fromEntries(
-              Object.entries(state.historyDrafts).filter(([entryProjectId]) => entryProjectId !== projectId),
+              Object.entries(state.historyDrafts).filter(
+                ([entryProjectId]) => entryProjectId !== projectId,
+              ),
             ),
-            selectedBedId:
-              nextProject.beds.some((bed) => bed.id === state.selectedBedId) ? state.selectedBedId : null,
-            selectedOpeningId:
-              nextProject.openings.some((opening) => opening.id === state.selectedOpeningId)
-                ? state.selectedOpeningId
-                : null,
+            selectedBedId: nextProject.beds.some((bed) => bed.id === state.selectedBedId)
+              ? state.selectedBedId
+              : null,
+            selectedOpeningId: nextProject.openings.some(
+              (opening) => opening.id === state.selectedOpeningId,
+            )
+              ? state.selectedOpeningId
+              : null,
+            selectedPlantId: selectedPlant?.plantId ?? null,
+            selectedPlantBedId: selectedPlant?.bedId ?? null,
+            tool: nextProject.isSetupComplete ? state.tool : "select",
             errorMessage: null,
           };
         }),
@@ -779,7 +956,10 @@ export const usePlannerStore = create<PlannerState>()(
         const project = state.projects.find((entry) => entry.id === state.activeProjectId);
 
         if (!project?.isSetupComplete && tool !== "select") {
-          set({ errorMessage: "Beds and plants unlock after balcony setup is complete." });
+          set({
+            errorMessage:
+              "Beete und Pflanzen werden erst nach abgeschlossener Balkoneinrichtung freigeschaltet.",
+          });
           return;
         }
 
@@ -793,6 +973,17 @@ export const usePlannerStore = create<PlannerState>()(
     {
       name: STORAGE_KEY,
       storage,
+      merge: (persistedState, currentState) => {
+        const mergedState = {
+          ...currentState,
+          ...(persistedState as Partial<PersistedPlannerState>),
+        };
+
+        return {
+          ...mergedState,
+          projects: (mergedState.projects ?? []).map(normalizeProject),
+        };
+      },
       partialize: (state) => ({
         projects: state.projects,
         activeProjectId: state.activeProjectId,

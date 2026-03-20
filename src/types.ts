@@ -14,7 +14,8 @@ export interface PlantCatalogItem {
   emoji: string | null;
   color: string;
   plantingRadiusCm: number;
-  notes?: string;
+  goodPartners?: string[];
+  badPartners?: string[];
 }
 
 export interface PlantPlacement {
@@ -51,6 +52,7 @@ export interface Project {
   isSetupComplete: boolean;
   balcony: Balcony;
   beds: Bed[];
+  unplacedPlants: PlantPlacement[];
   openings: Opening[];
 }
 

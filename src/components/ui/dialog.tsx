@@ -67,7 +67,7 @@ function DialogContent({
         {showCloseButton ? (
           <DialogPrimitive.Close
             className="absolute top-4 right-4 rounded-md text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Close"
+            aria-label="Schließen"
           >
             <X className="size-4" />
           </DialogPrimitive.Close>

@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { clearPlantCatalog, setPlantCatalog } from "../data/catalog";
+import { testCatalog } from "../test/catalogFixture";
 import { selectCanRedo, selectCanUndo, usePlannerStore } from "./plannerStore";
 import type { Project } from "../types";
+import { plantsOverlap } from "../utils/geometry";
 
 const buildProject = (overrides?: Partial<Project>): Project => ({
   id: "project-1",
-  name: "Test Project",
+  name: "Testprojekt",
   createdAt: "2026-03-20T10:00:00.000Z",
   updatedAt: "2026-03-20T10:00:00.000Z",
   isSetupComplete: false,
   balcony: { widthCm: 240, depthCm: 120 },
   beds: [],
+  unplacedPlants: [],
   openings: [],
   ...overrides,
 });
@@ -17,6 +21,8 @@ const buildProject = (overrides?: Partial<Project>): Project => ({
 describe("plannerStore undo/redo", () => {
   beforeEach(() => {
     localStorage.clear();
+    clearPlantCatalog();
+    setPlantCatalog(testCatalog);
     usePlannerStore.setState({
       projects: [],
       activeProjectId: null,
@@ -24,6 +30,8 @@ describe("plannerStore undo/redo", () => {
       historyDrafts: {},
       selectedBedId: null,
       selectedOpeningId: null,
+      selectedPlantId: null,
+      selectedPlantBedId: null,
       selectedPlantCatalogItemId: "tomato",
       tool: "select",
       errorMessage: null,
@@ -66,7 +74,7 @@ describe("plannerStore undo/redo", () => {
           beds: [
             {
               id: "bed-1",
-              name: "Bed 1",
+              name: "Beet 1",
               xCm: 20,
               yCm: 20,
               widthCm: 60,
@@ -102,6 +110,97 @@ describe("plannerStore undo/redo", () => {
     expect(usePlannerStore.getState().projects[0]?.beds[0]).toMatchObject({
       xCm: 50,
       yCm: 45,
+    });
+  });
+
+  it("repositions a newly placed unplaced plant if it overlaps an existing plant", () => {
+    usePlannerStore.setState({
+      projects: [
+        buildProject({
+          isSetupComplete: true,
+          beds: [
+            {
+              id: "bed-1",
+              name: "Beet 1",
+              xCm: 20,
+              yCm: 20,
+              widthCm: 120,
+              depthCm: 80,
+              plants: [
+                {
+                  id: "plant-1",
+                  catalogItemId: "tomato",
+                  xCm: 60,
+                  yCm: 60,
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+      activeProjectId: "project-1",
+    });
+
+    const plantId = usePlannerStore.getState().addUnplacedPlant("strawberry", 60, 60);
+    const added = usePlannerStore.getState().placeUnplacedPlant(plantId!, "bed-1", 60, 60);
+
+    const plants = usePlannerStore.getState().projects[0]?.beds[0]?.plants ?? [];
+
+    expect(added).toBe(true);
+    expect(plants).toHaveLength(2);
+    expect(plants[1]).not.toMatchObject({ xCm: 60, yCm: 60 });
+    expect(
+      plantsOverlap(
+        { xCm: plants[1]!.xCm, yCm: plants[1]!.yCm },
+        12,
+        [plants[0]!],
+        () => 18,
+      ),
+    ).toBe(false);
+  });
+
+  it("stores a new plant as unplaced until it is dropped into a bed", () => {
+    usePlannerStore.setState({
+      projects: [
+        buildProject({
+          isSetupComplete: true,
+          beds: [
+            {
+              id: "bed-1",
+              name: "Beet 1",
+              xCm: 20,
+              yCm: 20,
+              widthCm: 120,
+              depthCm: 80,
+              plants: [],
+            },
+          ],
+        }),
+      ],
+      activeProjectId: "project-1",
+    });
+
+    const plantId = usePlannerStore.getState().addUnplacedPlant("tomato", 120, -16);
+
+    expect(plantId).not.toBeNull();
+    expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toEqual([
+      {
+        id: plantId,
+        catalogItemId: "tomato",
+        xCm: 120,
+        yCm: -16,
+      },
+    ]);
+
+    const placed = usePlannerStore.getState().placeUnplacedPlant(plantId!, "bed-1", 60, 60);
+
+    expect(placed).toBe(true);
+    expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toEqual([]);
+    expect(usePlannerStore.getState().projects[0]?.beds[0]?.plants).toHaveLength(1);
+    expect(usePlannerStore.getState().projects[0]?.beds[0]?.plants[0]).toMatchObject({
+      catalogItemId: "tomato",
+      xCm: 60,
+      yCm: 60,
     });
   });
 });

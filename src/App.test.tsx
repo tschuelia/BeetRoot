@@ -1,10 +1,20 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { clearPlantCatalog, setPlantCatalog } from "./data/catalog";
 import { usePlannerStore } from "./state/plannerStore";
+import { testCatalog } from "./test/catalogFixture";
+
+const fetchMock = vi.fn<typeof fetch>();
 
 describe("App", () => {
   beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
     localStorage.clear();
+    window.history.replaceState(null, "", "/");
+    clearPlantCatalog();
+    setPlantCatalog(testCatalog);
     usePlannerStore.setState({
       projects: [],
       activeProjectId: null,
@@ -12,115 +22,293 @@ describe("App", () => {
       historyDrafts: {},
       selectedBedId: null,
       selectedOpeningId: null,
+      selectedPlantId: null,
+      selectedPlantBedId: null,
       selectedPlantCatalogItemId: "tomato",
       tool: "select",
       errorMessage: null,
     });
   });
 
-  it("creates and opens a new project", async () => {
+  it("loads the shared overview when no projects exist", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(testCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /create project/i }));
-
-    expect(screen.getByRole("heading", { name: /my balcony garden/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /beetroot/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /übersicht/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /hinzufügen/i })).toBeInTheDocument();
+    expect(screen.getByText(/noch keine gespeicherten pläne/i)).toBeInTheDocument();
   });
 
-  it("shows saved projects on the landing screen", () => {
-    usePlannerStore.getState().createProject("Test Balcony");
-    usePlannerStore.getState().closeProject();
+  it("loads shared projects and opens one", async () => {
+    const project = {
+      id: "project-1",
+      name: "Testbalkon",
+      createdAt: "2026-03-20T10:00:00.000Z",
+      updatedAt: "2026-03-20T10:00:00.000Z",
+      isSetupComplete: false,
+      balcony: { widthCm: 240, depthCm: 120 },
+      beds: [],
+      unplacedPlants: [],
+      openings: [],
+    };
 
-    render(<App />);
-
-    expect(screen.getByDisplayValue("Test Balcony")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /open/i })).toBeInTheDocument();
-  });
-
-  it("disables balcony resizing and opening handling in planning mode", () => {
-    usePlannerStore.setState({
-      projects: [
-        {
-          id: "project-1",
-          name: "Planning Project",
-          createdAt: "2026-03-20T10:00:00.000Z",
-          updatedAt: "2026-03-20T10:00:00.000Z",
-          isSetupComplete: true,
-          balcony: { widthCm: 240, depthCm: 120 },
-          beds: [],
-          openings: [
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(testCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
             {
-              id: "opening-1",
-              kind: "window",
-              wall: "top",
-              offsetCm: 40,
-              widthCm: 80,
-              clearanceDepthCm: 0,
+              id: project.id,
+              name: project.name,
+              createdAt: project.createdAt,
+              updatedAt: project.updatedAt,
+              isSetupComplete: project.isSetupComplete,
             },
-          ],
-        },
-      ],
-      activeProjectId: "project-1",
-      selectedBedId: null,
-      selectedOpeningId: null,
-      selectedPlantCatalogItemId: "tomato",
-      tool: "select",
-      errorMessage: null,
-    });
-
-    const { queryByTestId, getByTestId, queryByText } = render(<App />);
-
-    expect(queryByTestId("balcony-resize-right")).not.toBeInTheDocument();
-    expect(queryByTestId("balcony-resize-bottom")).not.toBeInTheDocument();
-    expect(queryByTestId("balcony-resize-bottom-right")).not.toBeInTheDocument();
-
-    fireEvent.click(getByTestId("opening-opening-1"));
-    fireEvent.contextMenu(getByTestId("opening-opening-1"));
-
-    expect(usePlannerStore.getState().selectedOpeningId).toBeNull();
-    expect(queryByText("Type")).not.toBeInTheDocument();
-  });
-
-  it("binds the undo and redo buttons to planner history", () => {
-    usePlannerStore.setState({
-      projects: [
-        {
-          id: "project-1",
-          name: "Planning Project",
-          createdAt: "2026-03-20T10:00:00.000Z",
-          updatedAt: "2026-03-20T10:00:00.000Z",
-          isSetupComplete: false,
-          balcony: { widthCm: 240, depthCm: 120 },
-          beds: [],
-          openings: [],
-        },
-      ],
-      activeProjectId: "project-1",
-    });
+          ]),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(project), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
 
     render(<App />);
 
-    const undoButton = screen.getByRole("button", { name: /undo/i });
-    const redoButton = screen.getByRole("button", { name: /redo/i });
+    expect(await screen.findByRole("heading", { name: /testbalkon/i })).toBeInTheDocument();
 
-    expect(undoButton).toBeDisabled();
-    expect(redoButton).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /öffnen/i }));
 
-    usePlannerStore.getState().addOpening({
-      id: "opening-1",
-      kind: "window",
-      wall: "top",
-      offsetCm: 32,
-      widthCm: 80,
-      clearanceDepthCm: 0,
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /testbalkon/i })).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/projects/project-1");
+    });
+  });
+
+  it("creates an untitled project from the overview add button", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(testCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "project-2",
+            name: "",
+            createdAt: "2026-03-20T11:00:00.000Z",
+            updatedAt: "2026-03-20T11:00:00.000Z",
+            isSetupComplete: false,
+            balcony: { widthCm: 320, depthCm: 180 },
+            beds: [],
+            unplacedPlants: [],
+            openings: [],
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /hinzufügen/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /unbenanntes projekt/i })).toBeInTheDocument();
+    });
+  });
+
+  it("opens a project from the URL on initial load", async () => {
+    const project = {
+      id: "project-1",
+      name: "Testbalkon",
+      createdAt: "2026-03-20T10:00:00.000Z",
+      updatedAt: "2026-03-20T10:00:00.000Z",
+      isSetupComplete: false,
+      balcony: { widthCm: 240, depthCm: 120 },
+      beds: [],
+      unplacedPlants: [],
+      openings: [],
+    };
+
+    window.history.replaceState(null, "", "/projects/project-1");
+
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(testCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: project.id,
+              name: project.name,
+              createdAt: project.createdAt,
+              updatedAt: project.updatedAt,
+              isSetupComplete: project.isSetupComplete,
+            },
+          ]),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(project), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: /testbalkon/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/projects/project-1");
+  });
+
+  it("supports cmd copy, paste, cut, undo, and redo for plants", async () => {
+    const project = {
+      id: "project-1",
+      name: "Testbalkon",
+      createdAt: "2026-03-20T10:00:00.000Z",
+      updatedAt: "2026-03-20T10:00:00.000Z",
+      isSetupComplete: true,
+      balcony: { widthCm: 240, depthCm: 120 },
+      beds: [
+        {
+          id: "bed-1",
+          name: "Beet 1",
+          xCm: 20,
+          yCm: 20,
+          widthCm: 120,
+          depthCm: 80,
+          plants: [],
+        },
+      ],
+      unplacedPlants: [
+        {
+          id: "plant-1",
+          catalogItemId: "tomato",
+          xCm: 120,
+          yCm: -16,
+        },
+      ],
+      openings: [],
+    };
+
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(testCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: project.id,
+              name: project.name,
+              createdAt: project.createdAt,
+              updatedAt: project.updatedAt,
+              isSetupComplete: project.isSetupComplete,
+            },
+          ]),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(project), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValue(
+        new Response(JSON.stringify(project), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: /testbalkon/i })).toBeInTheDocument();
+
+    usePlannerStore.getState().selectPlant(null, "plant-1");
+
+    fireEvent.keyDown(window, { key: "c", metaKey: true });
+    fireEvent.keyDown(window, { key: "v", metaKey: true });
+
+    await waitFor(() => {
+      expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toHaveLength(2);
     });
 
-    expect(undoButton).toBeEnabled();
+    const pastedPlant = usePlannerStore
+      .getState()
+      .projects[0]?.unplacedPlants.find((plant) => plant.id !== "plant-1");
+    expect(pastedPlant).toMatchObject({
+      catalogItemId: "tomato",
+      xCm: 128,
+      yCm: -8,
+    });
 
-    fireEvent.click(undoButton);
-    expect(usePlannerStore.getState().projects[0]?.openings).toHaveLength(0);
-    expect(redoButton).toBeEnabled();
+    fireEvent.keyDown(window, { key: "x", metaKey: true });
 
-    fireEvent.click(redoButton);
-    expect(usePlannerStore.getState().projects[0]?.openings).toHaveLength(1);
+    await waitFor(() => {
+      expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toHaveLength(1);
+    });
+
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+
+    await waitFor(() => {
+      expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toHaveLength(2);
+    });
+
+    fireEvent.keyDown(window, { key: "z", metaKey: true, shiftKey: true });
+
+    await waitFor(() => {
+      expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toHaveLength(1);
+    });
   });
 });

@@ -36,6 +36,9 @@ interface PlantSvgMarkerProps {
   scale: number;
   title?: string;
   outlineClassName?: string;
+  outlineFill?: string;
+  outlineStroke?: string;
+  outlineStrokeWidth?: number;
 }
 
 export function PlantSvgMarker({
@@ -45,9 +48,14 @@ export function PlantSvgMarker({
   scale,
   title,
   outlineClassName = "fill-primary/12 stroke-none",
+  outlineFill,
+  outlineStroke,
+  outlineStrokeWidth,
 }: PlantSvgMarkerProps) {
   const x = xCm * scale;
   const y = yCm * scale;
+  const resolvedOutlineClassName =
+    outlineFill || outlineStroke ? undefined : (outlineClassName ?? "fill-primary/12 stroke-none");
 
   return (
     <>
@@ -55,7 +63,10 @@ export function PlantSvgMarker({
         cx={x}
         cy={y}
         r={item.plantingRadiusCm * scale}
-        className={outlineClassName}
+        className={resolvedOutlineClassName}
+        fill={outlineFill}
+        stroke={outlineStroke}
+        strokeWidth={outlineStrokeWidth}
         aria-label={title}
       />
       {item.emoji ? (

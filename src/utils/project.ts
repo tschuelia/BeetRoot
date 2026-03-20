@@ -1,4 +1,5 @@
-import type { Bed, Opening, Project } from "../types";
+import type { Bed, Opening, Project, WallSide } from "../types";
+import { BALCONY_BOX_WIDTH_CM } from "./geometry";
 
 const defaultBalcony = {
   widthCm: 320,
@@ -6,13 +7,17 @@ const defaultBalcony = {
 };
 
 const now = () => new Date().toISOString();
+const UNTITLED_PROJECT_NAME = "Unbenanntes Projekt";
 
 export const generateId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-export const createEmptyProject = (name = "My Balcony Garden"): Project => ({
+export const getProjectDisplayName = (project: Pick<Project, "name">) =>
+  project.name.trim() || UNTITLED_PROJECT_NAME;
+
+export const createEmptyProject = (name = ""): Project => ({
   id: generateId(),
   name,
   createdAt: now(),
@@ -20,12 +25,13 @@ export const createEmptyProject = (name = "My Balcony Garden"): Project => ({
   isSetupComplete: false,
   balcony: { ...defaultBalcony },
   beds: [],
+  unplacedPlants: [],
   openings: [],
 });
 
 export const createDefaultBed = (index: number): Bed => ({
   id: generateId(),
-  name: `Bed ${index + 1}`,
+  name: `Beet ${index + 1}`,
   xCm: 40 + index * 10,
   yCm: 40 + index * 10,
   widthCm: 90,
@@ -41,3 +47,64 @@ export const createDefaultOpening = (): Opening => ({
   widthCm: 90,
   clearanceDepthCm: 70,
 });
+
+export const createDefaultBalconyBox = (
+  wall: WallSide,
+  balcony: { widthCm: number; depthCm: number },
+  index: number,
+): Bed => {
+  const lengthCm =
+    wall === "top" || wall === "bottom"
+      ? Math.min(120, balcony.widthCm)
+      : Math.min(120, balcony.depthCm);
+  const centeredOffsetCm =
+    Math.max(
+      0,
+      (
+        (wall === "top" || wall === "bottom" ? balcony.widthCm : balcony.depthCm) - lengthCm
+      ) / 2,
+    );
+
+  switch (wall) {
+    case "top":
+      return {
+        id: generateId(),
+        name: `Kasten ${index + 1}`,
+        xCm: centeredOffsetCm,
+        yCm: -BALCONY_BOX_WIDTH_CM,
+        widthCm: lengthCm,
+        depthCm: BALCONY_BOX_WIDTH_CM,
+        plants: [],
+      };
+    case "bottom":
+      return {
+        id: generateId(),
+        name: `Kasten ${index + 1}`,
+        xCm: centeredOffsetCm,
+        yCm: balcony.depthCm,
+        widthCm: lengthCm,
+        depthCm: BALCONY_BOX_WIDTH_CM,
+        plants: [],
+      };
+    case "left":
+      return {
+        id: generateId(),
+        name: `Kasten ${index + 1}`,
+        xCm: -BALCONY_BOX_WIDTH_CM,
+        yCm: centeredOffsetCm,
+        widthCm: BALCONY_BOX_WIDTH_CM,
+        depthCm: lengthCm,
+        plants: [],
+      };
+    case "right":
+      return {
+        id: generateId(),
+        name: `Kasten ${index + 1}`,
+        xCm: balcony.widthCm,
+        yCm: centeredOffsetCm,
+        widthCm: BALCONY_BOX_WIDTH_CM,
+        depthCm: lengthCm,
+        plants: [],
+      };
+  }
+};
