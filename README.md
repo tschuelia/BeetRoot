@@ -1,4 +1,4 @@
-# BeetRoot
+# BeetRoot 🫜
 
 BeetRoot is a balcony garden planning app. It lets you create projects, define a balcony footprint, place beds and openings, add plants from a seeded catalog, and save plans through a FastAPI backend backed by PostgreSQL.
 
