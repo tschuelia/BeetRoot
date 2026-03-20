@@ -11,6 +11,8 @@ interface PlannerToolbarProps {
   onRedo: () => void;
   onCompleteSetup: () => void;
   onOpenPlantSummary: () => void;
+  onExportPdf: () => void;
+  onExportProject: () => void;
   onAddPlant: (catalogItemId: string) => void;
 }
 
@@ -23,6 +25,8 @@ export function PlannerToolbar({
   onRedo,
   onUndo,
   project,
+  onExportPdf,
+  onExportProject,
 }: PlannerToolbarProps) {
   if (!project.isSetupComplete) {
     return (
@@ -82,6 +86,12 @@ export function PlannerToolbar({
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button className="h-8 px-3" variant="outline" type="button" onClick={onOpenPlantSummary}>
             Pflanzenübersicht
+          </Button>
+          <Button className="h-8 px-3" variant="outline" type="button" onClick={onExportProject}>
+            Export JSON
+          </Button>
+          <Button className="h-8 px-3" variant="outline" type="button" onClick={onExportPdf}>
+            Export PDF
           </Button>
         </div>
         <Button

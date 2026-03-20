@@ -12,6 +12,10 @@ DEFAULT_CATEGORY_STYLES = {
 }
 
 
+def unique_partner_ids(partner_ids: list[str]) -> list[str]:
+    return list(dict.fromkeys(partner_ids))
+
+
 def build_catalog_item(
     item_id: str,
     name: str,
@@ -20,6 +24,8 @@ def build_catalog_item(
     *,
     emoji: str | None = None,
     color: str | None = None,
+    good_partners: list[str] | None = None,
+    bad_partners: list[str] | None = None,
 ) -> dict[str, object]:
     resolved_color = color or DEFAULT_CATEGORY_STYLES[category]["color"]
     return {
@@ -29,9 +35,25 @@ def build_catalog_item(
         "emoji": emoji,
         "color": resolved_color,
         "plantingRadiusCm": ceil(minimum_spacing_cm / 2),
-        "goodPartners": [],
-        "badPartners": [],
+        "goodPartners": unique_partner_ids(good_partners or []),
+        "badPartners": unique_partner_ids(bad_partners or []),
     }
+
+
+KOHLGEWAECHSE = ["blumenkohl", "brokkoli", "chinakohl", "kohlrabi", "rosenkohl"]
+SALATE = [
+    "lettuce",
+    "asia-salat",
+    "chicoree",
+    "eisbergsalat",
+    "endivien",
+    "kopfsalat",
+    "pfluecksalat",
+    "radicchio",
+]
+ZWIEBELN_UND_LAUCH = ["zwiebeln", "lauchzwiebeln", "porree"]
+ZWIEBELGEWAECHSE = [*ZWIEBELN_UND_LAUCH, "knoblauch", "schnittlauch"]
+BOHNEN = ["buschbohnen", "stangenbohnen"]
 
 
 TABLE_CATALOG = [
@@ -39,53 +61,454 @@ TABLE_CATALOG = [
     build_catalog_item("auberginen", "Auberginen", "vegetable", 45, emoji="🍆"),
     build_catalog_item("blumenkohl", "Blumenkohl", "vegetable", 50),
     build_catalog_item("brokkoli", "Brokkoli", "vegetable", 15, emoji="🥦"),
-    build_catalog_item("buschbohnen", "Buschbohnen", "vegetable", 4, emoji="🫛"),
+    build_catalog_item(
+        "borretsch",
+        "Borretsch",
+        "herb",
+        30,
+        emoji="🌿",
+        good_partners=[
+            "erbsen",
+            "gurken",
+            "tomato",
+            "kohlrabi",
+            "strawberry",
+            "ringelblume",
+        ],
+        bad_partners=["petersilie", "rucola"],
+    ),
+    build_catalog_item(
+        "buschbohnen",
+        "Buschbohnen",
+        "vegetable",
+        4,
+        emoji="🫛",
+        good_partners=[
+            "gurken",
+            *KOHLGEWAECHSE,
+            *SALATE,
+            "rote-bete",
+            "mangold",
+            "sellerie",
+            "tomato",
+            "pepper",
+            "bohnenkraut",
+        ],
+        bad_partners=[*ZWIEBELN_UND_LAUCH, "fenchel", "erbsen"],
+    ),
     build_catalog_item("chicoree", "Chicorée", "vegetable", 25, emoji="🥬"),
     build_catalog_item("chinakohl", "Chinakohl", "vegetable", 20, emoji="🥬"),
     build_catalog_item("dicke-bohnen", "Dicke Bohnen", "vegetable", 10, emoji="🫛"),
     build_catalog_item("eisbergsalat", "Eisbergsalat", "vegetable", 20, emoji="🥬"),
+    build_catalog_item(
+        "erdmandel",
+        "Erdmandel",
+        "vegetable",
+        30,
+        good_partners=["tomato", "tomatillos", "pepper", "griechischer-bergtee"],
+        bad_partners=[*SALATE, "radish"],
+    ),
     build_catalog_item("endivien", "Endivien", "vegetable", 30, emoji="🥬"),
-    build_catalog_item("erbsen", "Erbsen", "vegetable", 5, emoji="🫛"),
-    build_catalog_item("fenchel", "Fenchel", "vegetable", 15),
-    build_catalog_item("gurken", "Gurken", "vegetable", 50, emoji="🥒"),
+    build_catalog_item(
+        "erbsen",
+        "Erbsen",
+        "vegetable",
+        5,
+        emoji="🫛",
+        good_partners=[
+            *KOHLGEWAECHSE,
+            "carrot",
+            "radish",
+            *SALATE,
+            "dill",
+            "fenchel",
+            "sellerie",
+            "gurken",
+            "mais",
+            "ringelblume",
+        ],
+        bad_partners=[*ZWIEBELN_UND_LAUCH, *BOHNEN, "pepper", "tomato"],
+    ),
+    build_catalog_item(
+        "feldsalat",
+        "Feldsalat",
+        "vegetable",
+        10,
+        emoji="🥬",
+        good_partners=["asia-salat", "strawberry", "kohlrabi", "radish", *SALATE, "zwiebeln"],
+    ),
+    build_catalog_item(
+        "fenchel",
+        "Fenchel",
+        "vegetable",
+        15,
+        good_partners=[*SALATE, "erbsen", "gurken", "basil"],
+        bad_partners=[*BOHNEN, "tomato", "pepper"],
+    ),
+    build_catalog_item(
+        "griechischer-bergtee",
+        "Griechischer Bergtee",
+        "herb",
+        30,
+        emoji="🌿",
+        good_partners=[
+            "rosmarin",
+            "salbei",
+            "majoran",
+            "oregano",
+            "tomato",
+            "tomatillos",
+            "erdmandel",
+        ],
+    ),
+    build_catalog_item(
+        "gurken",
+        "Gurken",
+        "vegetable",
+        50,
+        emoji="🥒",
+        good_partners=[
+            "carrot",
+            "sellerie",
+            *BOHNEN,
+            "erbsen",
+            "basil",
+            "borretsch",
+            "kapuzinerkresse",
+            "dill",
+            "porree",
+            "zwiebeln",
+        ],
+        bad_partners=["zucchini"],
+    ),
+    build_catalog_item(
+        "hirschhornwegerich",
+        "Hirschhornwegerich",
+        "herb",
+        15,
+        emoji="🌿",
+        good_partners=[
+            *SALATE,
+            "feldsalat",
+            "zwiebeln",
+            "porree",
+            "knoblauch",
+            *KOHLGEWAECHSE,
+            "carrot",
+            "dill",
+        ],
+    ),
     build_catalog_item("kartoffeln", "Kartoffeln", "vegetable", 25, emoji="🥔"),
+    build_catalog_item(
+        "kapuzinerkresse",
+        "Kapuzinerkresse",
+        "herb",
+        30,
+        emoji="🌿",
+        good_partners=[*BOHNEN, "borretsch", "erbsen", "gurken", *KOHLGEWAECHSE, "tomato"],
+        bad_partners=["dill", "fenchel", "petersilie"],
+    ),
     build_catalog_item("kohlrabi", "Kohlrabi", "vegetable", 25),
     build_catalog_item("knoblauch", "Knoblauch", "vegetable", 15, emoji="🧄"),
     build_catalog_item("knollensellerie", "Knollensellerie", "vegetable", 35),
     build_catalog_item("kopfsalat", "Kopfsalat", "vegetable", 25, emoji="🥬"),
+    build_catalog_item(
+        "kresse",
+        "Kresse",
+        "herb",
+        10,
+        emoji="🌿",
+        good_partners=["radish", "strawberry", "carrot", "spinat", "mangold", "tomato"],
+        bad_partners=[*SALATE],
+    ),
     build_catalog_item("kuerbis", "Kürbis", "vegetable", 100, emoji="🎃"),
     build_catalog_item("lauchzwiebeln", "Lauchzwiebeln", "vegetable", 25, emoji="🧅"),
+    build_catalog_item(
+        "mais",
+        "Mais / Zuckermais",
+        "vegetable",
+        30,
+        emoji="🌽",
+        good_partners=[*BOHNEN, "erbsen", *SALATE, "tomato", "pepper", "gurken", "melonen", "rucola"],
+        bad_partners=["rote-bete", "sellerie"],
+    ),
     build_catalog_item("mangold", "Mangold", "vegetable", 30, emoji="🥬"),
+    build_catalog_item(
+        "melonen",
+        "Melonen",
+        "fruit",
+        80,
+        emoji="🍈",
+        good_partners=[
+            *BOHNEN,
+            "erbsen",
+            "mais",
+            "basil",
+            *SALATE,
+            "borretsch",
+            "kapuzinerkresse",
+            "carrot",
+            "sellerie",
+        ],
+        bad_partners=["kuerbis", "zucchini"],
+    ),
+    build_catalog_item(
+        "neuseelaender-spinat",
+        "Neuseeländer Spinat",
+        "vegetable",
+        25,
+        emoji="🥬",
+        good_partners=[
+            "tomato",
+            "pepper",
+            "tomatillos",
+            *SALATE,
+            "spinat",
+            "radish",
+            *KOHLGEWAECHSE,
+        ],
+    ),
+    build_catalog_item(
+        "okra",
+        "Okra",
+        "vegetable",
+        40,
+        good_partners=[
+            *SALATE,
+            "tomato",
+            "tomatillos",
+            "pepper",
+            "suesskartoffel",
+            "spinat",
+            "neuseelaender-spinat",
+            "erdmandel",
+            "ringelblume",
+        ],
+        bad_partners=["erbsen", "sellerie", "fenchel", "auberginen"],
+    ),
     build_catalog_item("pastinaken", "Pastinaken", "vegetable", 10),
-    build_catalog_item("peperoni", "Peperoni", "vegetable", 45, emoji="🌶️"),
+    build_catalog_item(
+        "peperoni",
+        "Peperoni",
+        "vegetable",
+        45,
+        emoji="🌶️",
+        good_partners=[*KOHLGEWAECHSE, *BOHNEN, "petersilie", "ringelblume", *SALATE, "carrot", "zwiebeln", "porree"],
+        bad_partners=["erbsen", "sellerie", "fenchel", "auberginen"],
+    ),
     build_catalog_item("pfluecksalat", "Pflücksalat", "vegetable", 10, emoji="🥬"),
-    build_catalog_item("porree", "Porree", "vegetable", 15),
+    build_catalog_item(
+        "porree",
+        "Porree",
+        "vegetable",
+        15,
+        good_partners=["gurken", "carrot", "petersilie", *SALATE, "tomato", "pepper", "spinat"],
+        bad_partners=[*BOHNEN, "rote-bete"],
+    ),
     build_catalog_item("radicchio", "Radicchio", "vegetable", 25, emoji="🥬"),
     build_catalog_item("rettich", "Rettich", "vegetable", 10, emoji="🫜"),
     build_catalog_item("rosenkohl", "Rosenkohl", "vegetable", 60),
-    build_catalog_item("rote-bete", "Rote Bete", "vegetable", 10),
-    build_catalog_item("rucola", "Rucola", "vegetable", 15, emoji="🥬"),
+    build_catalog_item(
+        "ringelblume",
+        "Ringelblume",
+        "herb",
+        25,
+        emoji="🌼",
+        good_partners=[
+            "borretsch",
+            "strawberry",
+            "kohlrabi",
+            *KOHLGEWAECHSE,
+            "gurken",
+            "melonen",
+            "pepper",
+            "peperoni",
+            "tomato",
+        ],
+    ),
+    build_catalog_item(
+        "rote-bete",
+        "Rote Bete",
+        "vegetable",
+        10,
+        good_partners=[*BOHNEN, "erbsen", *KOHLGEWAECHSE, "gurken", "carrot", "dill", *SALATE],
+        bad_partners=["mangold", "spinat", "tomato", "pepper"],
+    ),
+    build_catalog_item(
+        "rucola",
+        "Rucola",
+        "vegetable",
+        15,
+        emoji="🥬",
+        good_partners=["strawberry", *SALATE, "sellerie"],
+    ),
     build_catalog_item("schwarzwurzel", "Schwarzwurzel", "vegetable", 10),
-    build_catalog_item("spinat", "Spinat", "vegetable", 10, emoji="🥬"),
-    build_catalog_item("stangenbohnen", "Stangenbohnen", "vegetable", 70, emoji="🫛"),
+    build_catalog_item(
+        "sellerie",
+        "Sellerie",
+        "vegetable",
+        35,
+        good_partners=[*BOHNEN, "erbsen", "gurken", *KOHLGEWAECHSE, "porree", "tomato", "spinat", "mangold", "rote-bete"],
+        bad_partners=[*SALATE, "mais"],
+    ),
+    build_catalog_item(
+        "sommerportulak",
+        "Sommerportulak",
+        "vegetable",
+        15,
+        emoji="🥬",
+        good_partners=[*SALATE, *KOHLGEWAECHSE, "gurken", "melonen"],
+    ),
+    build_catalog_item(
+        "spinat",
+        "Spinat",
+        "vegetable",
+        10,
+        emoji="🥬",
+        good_partners=[
+            "erbsen",
+            *BOHNEN,
+            *KOHLGEWAECHSE,
+            "radish",
+            "strawberry",
+            "tomato",
+            "pepper",
+            *SALATE,
+            "carrot",
+            "sellerie",
+            "porree",
+            "zwiebeln",
+        ],
+        bad_partners=["mangold", "rote-bete"],
+    ),
+    build_catalog_item(
+        "stangenbohnen",
+        "Stangenbohnen",
+        "vegetable",
+        70,
+        emoji="🫛",
+        good_partners=[
+            "gurken",
+            *KOHLGEWAECHSE,
+            *SALATE,
+            "rote-bete",
+            "mangold",
+            "sellerie",
+            "tomato",
+            "pepper",
+            "bohnenkraut",
+        ],
+        bad_partners=[*ZWIEBELN_UND_LAUCH, "fenchel", "erbsen"],
+    ),
     build_catalog_item("stangensellerie", "Stangensellerie", "vegetable", 35),
+    build_catalog_item(
+        "suesskartoffel",
+        "Süßkartoffel",
+        "vegetable",
+        40,
+        good_partners=[
+            "tomato",
+            "tomatillos",
+            "mais",
+            "erdmandel",
+            "griechischer-bergtee",
+            "spinat",
+            *SALATE,
+            "neuseelaender-spinat",
+        ],
+    ),
+    build_catalog_item(
+        "tomatillos",
+        "Tomatillos",
+        "fruit",
+        45,
+        emoji="🍅",
+        good_partners=[
+            "mais",
+            "erdmandel",
+            *BOHNEN,
+            "pepper",
+            "spinat",
+            "neuseelaender-spinat",
+            "suesskartoffel",
+            "carrot",
+            "dill",
+            "sellerie",
+        ],
+        bad_partners=["fenchel", "rote-bete", "auberginen", "tomato", "kartoffeln"],
+    ),
+    build_catalog_item(
+        "winterportulak",
+        "Winterportulak",
+        "vegetable",
+        15,
+        emoji="🥬",
+        good_partners=["strawberry", *SALATE, "asia-salat", "radish", *KOHLGEWAECHSE],
+    ),
+    build_catalog_item(
+        "zitronenmelisse",
+        "Zitronenmelisse",
+        "herb",
+        30,
+        emoji="🌿",
+        good_partners=["erbsen", "strawberry", "ringelblume", "borretsch"],
+        bad_partners=["basil"],
+    ),
     build_catalog_item("zucchini", "Zucchini", "vegetable", 60),
     build_catalog_item("zwiebeln", "Zwiebeln", "vegetable", 7, emoji="🧅"),
     build_catalog_item("baerlauch", "Bärlauch", "herb", 15, emoji="🌿"),
     build_catalog_item("bohnenkraut", "Bohnenkraut", "herb", 20, emoji="🌿"),
     build_catalog_item("brunnenkresse", "Brunnenkresse", "herb", 20, emoji="🌿"),
-    build_catalog_item("dill", "Dill", "herb", 20, emoji="🌿"),
+    build_catalog_item(
+        "dill",
+        "Dill",
+        "herb",
+        20,
+        emoji="🌿",
+        good_partners=["buschbohnen", "borretsch", "strawberry", "gurken", *SALATE, *KOHLGEWAECHSE, "carrot", "tomato"],
+        bad_partners=["basil", "fenchel"],
+    ),
     build_catalog_item("estragon", "Estragon", "herb", 30, emoji="🌿"),
     build_catalog_item("kerbel", "Kerbel", "herb", 15, emoji="🌿"),
     build_catalog_item("koriander", "Koriander", "herb", 20, emoji="🌿"),
     build_catalog_item("liebstoeckel", "Liebstöckel", "herb", 40, emoji="🌿"),
     build_catalog_item("majoran", "Majoran", "herb", 20, emoji="🌿"),
     build_catalog_item("oregano", "Oregano", "herb", 20, emoji="🌿"),
-    build_catalog_item("petersilie", "Petersilie", "herb", 20, emoji="🌿"),
+    build_catalog_item(
+        "petersilie",
+        "Petersilie",
+        "herb",
+        20,
+        emoji="🌿",
+        good_partners=["carrot", "radish", *KOHLGEWAECHSE, "tomato", "pepper", "schnittlauch"],
+        bad_partners=[*SALATE],
+    ),
     build_catalog_item("pfefferminze", "Pfefferminze", "herb", 30, emoji="🌿"),
     build_catalog_item("rosmarin", "Rosmarin", "herb", 30, emoji="🌿"),
     build_catalog_item("salbei", "Salbei", "herb", 30, emoji="🌿"),
-    build_catalog_item("schnittlauch", "Schnittlauch", "herb", 10, emoji="🌿"),
+    build_catalog_item(
+        "schnittlauch",
+        "Schnittlauch",
+        "herb",
+        10,
+        emoji="🌿",
+        good_partners=[
+            "dill",
+            "petersilie",
+            "gurken",
+            "carrot",
+            "sellerie",
+            *SALATE,
+            "strawberry",
+            "tomato",
+            "pepper",
+            "feldsalat",
+            "spinat",
+            "mangold",
+            "ringelblume",
+        ],
+        bad_partners=[*BOHNEN, "erbsen", "rote-bete"],
+    ),
     build_catalog_item("thymian", "Thymian", "herb", 20, emoji="🌿"),
     build_catalog_item("aepfel", "Äpfel", "fruit", 50, emoji="🍎"),
     build_catalog_item("birnen", "Birnen", "fruit", 50, emoji="🍐"),
@@ -108,8 +531,20 @@ DEFAULT_CATALOG = [
         "emoji": "🍅",
         "color": "#c63b2d",
         "plantingRadiusCm": 18,
-        "goodPartners": ["basil", "carrot", "lettuce"],
-        "badPartners": ["strawberry", "mint"],
+        "goodPartners": [
+            *BOHNEN,
+            *KOHLGEWAECHSE,
+            "carrot",
+            "petersilie",
+            *SALATE,
+            "sellerie",
+            "porree",
+            "zwiebeln",
+            "ringelblume",
+            "basil",
+            "mais",
+        ],
+        "badPartners": ["fenchel", "rote-bete", "auberginen", "kartoffeln"],
     },
     {
         "id": "strawberry",
@@ -118,8 +553,16 @@ DEFAULT_CATALOG = [
         "emoji": "🍓",
         "color": "#e24d6a",
         "plantingRadiusCm": 12,
-        "goodPartners": ["lettuce", "radish"],
-        "badPartners": ["tomato", "pepper", "mint"],
+        "goodPartners": [
+            "borretsch",
+            *BOHNEN,
+            "feldsalat",
+            "zitronenmelisse",
+            "ringelblume",
+            *SALATE,
+            *ZWIEBELGEWAECHSE,
+        ],
+        "badPartners": ["dicke-bohnen"],
     },
     {
         "id": "pepper",
@@ -128,8 +571,8 @@ DEFAULT_CATALOG = [
         "emoji": "🫑",
         "color": "#f18b29",
         "plantingRadiusCm": 16,
-        "goodPartners": ["basil", "carrot"],
-        "badPartners": ["strawberry", "mint"],
+        "goodPartners": [*KOHLGEWAECHSE, *BOHNEN, "petersilie", "ringelblume", *SALATE, "carrot", "zwiebeln", "porree"],
+        "badPartners": ["erbsen", "sellerie", "fenchel", "auberginen"],
     },
     {
         "id": "lettuce",
@@ -138,8 +581,21 @@ DEFAULT_CATALOG = [
         "emoji": "🥬",
         "color": "#79b84e",
         "plantingRadiusCm": 10,
-        "goodPartners": ["strawberry", "carrot", "radish"],
-        "badPartners": ["mint"],
+        "goodPartners": [
+            *KOHLGEWAECHSE,
+            *BOHNEN,
+            "erbsen",
+            "strawberry",
+            "carrot",
+            "radish",
+            *ZWIEBELN_UND_LAUCH,
+            "spinat",
+            "mangold",
+            "pepper",
+            "tomato",
+            "mais",
+        ],
+        "badPartners": ["petersilie", "kresse"],
     },
     {
         "id": "radish",
@@ -148,8 +604,8 @@ DEFAULT_CATALOG = [
         "emoji": "🫜",
         "color": "#d44263",
         "plantingRadiusCm": 8,
-        "goodPartners": ["strawberry", "lettuce", "carrot"],
-        "badPartners": ["mint"],
+        "goodPartners": [*BOHNEN, "erbsen", "carrot", *SALATE, "tomato", "pepper"],
+        "badPartners": ["zucchini"],
     },
     {
         "id": "carrot",
@@ -158,8 +614,20 @@ DEFAULT_CATALOG = [
         "emoji": "🥕",
         "color": "#e77c1f",
         "plantingRadiusCm": 7,
-        "goodPartners": ["tomato", "pepper", "lettuce", "radish"],
-        "badPartners": ["mint"],
+        "goodPartners": [
+            "dill",
+            *BOHNEN,
+            "erbsen",
+            *ZWIEBELN_UND_LAUCH,
+            *SALATE,
+            "tomato",
+            "pepper",
+            "gurken",
+            "kresse",
+            "mangold",
+            "spinat",
+        ],
+        "badPartners": ["pastinaken", "pfefferminze"],
     },
     {
         "id": "basil",
@@ -168,8 +636,8 @@ DEFAULT_CATALOG = [
         "emoji": "🌿",
         "color": "#3f8d4b",
         "plantingRadiusCm": 9,
-        "goodPartners": ["tomato", "pepper"],
-        "badPartners": ["mint"],
+        "goodPartners": ["gurken", "tomato"],
+        "badPartners": [],
     },
     {
         "id": "mint",
@@ -190,42 +658,34 @@ def seed_catalog(db: Session) -> None:
 
     for item in DEFAULT_CATALOG:
         if item["id"] in existing_item_ids:
-            continue
-        db.add(
-            PlantCatalogItem(
-                id=item["id"],
-                name=item["name"],
-                category=item["category"],
-                emoji=item["emoji"],
-                color=item["color"],
-                planting_radius_cm=item["plantingRadiusCm"],
+            existing_item = db.get(PlantCatalogItem, item["id"])
+            if existing_item is None:
+                continue
+            existing_item.name = item["name"]
+            existing_item.category = item["category"]
+            existing_item.emoji = item["emoji"]
+            existing_item.color = item["color"]
+            existing_item.planting_radius_cm = item["plantingRadiusCm"]
+        else:
+            db.add(
+                PlantCatalogItem(
+                    id=item["id"],
+                    name=item["name"],
+                    category=item["category"],
+                    emoji=item["emoji"],
+                    color=item["color"],
+                    planting_radius_cm=item["plantingRadiusCm"],
+                )
             )
-        )
     db.flush()
 
-    existing_good_partner_pairs = set(
-        db.execute(
-            select(PlantCatalogGoodPartner.item_id, PlantCatalogGoodPartner.partner_id)
-        ).all()
-    )
-    existing_bad_partner_pairs = set(
-        db.execute(
-            select(PlantCatalogBadPartner.item_id, PlantCatalogBadPartner.partner_id)
-        ).all()
-    )
+    db.query(PlantCatalogGoodPartner).delete()
+    db.query(PlantCatalogBadPartner).delete()
 
     for item in DEFAULT_CATALOG:
-        for partner_id in item["goodPartners"]:
-            pair = (item["id"], partner_id)
-            if pair in existing_good_partner_pairs:
-                continue
+        for partner_id in unique_partner_ids(item["goodPartners"]):
             db.add(PlantCatalogGoodPartner(item_id=item["id"], partner_id=partner_id))
-            existing_good_partner_pairs.add(pair)
-        for partner_id in item["badPartners"]:
-            pair = (item["id"], partner_id)
-            if pair in existing_bad_partner_pairs:
-                continue
+        for partner_id in unique_partner_ids(item["badPartners"]):
             db.add(PlantCatalogBadPartner(item_id=item["id"], partner_id=partner_id))
-            existing_bad_partner_pairs.add(pair)
 
     db.commit()

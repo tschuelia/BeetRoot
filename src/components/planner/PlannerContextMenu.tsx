@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import type { PlannerContextMenuState } from "@/components/planner/types";
 import type { Opening, Project } from "@/types";
 
@@ -36,10 +38,12 @@ export function PlannerContextMenu({
         <>
           <div className="px-2 py-1 text-xs font-medium text-muted-foreground">Typ</div>
           {(["door", "window"] as const).map((kind) => (
-            <button
+            <Button
               key={kind}
               type="button"
-              className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+              variant="ghost"
+              size="sm"
+              className="w-full justify-between px-2 text-left text-sm"
               onClick={() => {
                 onUpdateOpening(contextMenu.openingId!, { kind });
                 onClose();
@@ -49,25 +53,29 @@ export function PlannerContextMenu({
               {project.openings.find((opening) => opening.id === contextMenu.openingId)?.kind === kind
                 ? "✓"
                 : null}
-            </button>
+            </Button>
           ))}
-          <div className="my-1 h-px bg-border" />
-          <button
+          <Separator className="my-1" />
+          <Button
             type="button"
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
+            variant="destructive"
+            size="sm"
+            className="w-full justify-start px-2 text-left text-sm"
             onClick={() => {
               onRemoveOpening(contextMenu.openingId!);
               onClose();
             }}
           >
             Öffnung entfernen
-          </button>
+          </Button>
         </>
       ) : null}
       {contextMenu.kind === "bed" ? (
-        <button
+        <Button
           type="button"
-          className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
+          variant="destructive"
+          size="sm"
+          className="w-full justify-start px-2 text-left text-sm"
           onClick={() => {
             const bed = project.beds.find((entry) => entry.id === contextMenu.bedId);
             if (
@@ -83,30 +91,34 @@ export function PlannerContextMenu({
           }}
         >
           Beet entfernen
-        </button>
+        </Button>
       ) : null}
       {contextMenu.kind === "plant" ? (
         <>
-          <button
+          <Button
             type="button"
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start px-2 text-left text-sm"
             onClick={() => {
               onDuplicatePlant(contextMenu.plantId!, contextMenu.bedId);
               onClose();
             }}
           >
             Pflanze duplizieren
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-accent"
+            variant="destructive"
+            size="sm"
+            className="w-full justify-start px-2 text-left text-sm"
             onClick={() => {
               onRemovePlant(contextMenu.plantId!, contextMenu.bedId);
               onClose();
             }}
           >
             Pflanze entfernen
-          </button>
+          </Button>
         </>
       ) : null}
     </div>

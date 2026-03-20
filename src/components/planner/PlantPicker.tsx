@@ -1,4 +1,7 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { plantCatalog } from "@/data/catalog";
 import { PlantLegendMarker } from "@/components/PlantMarker";
@@ -66,10 +69,11 @@ export function PlantPicker({ onAddPlant }: PlantPickerProps) {
 
   return (
     <div ref={menuRef} className="relative">
-      <button
+      <Button
         id="plant-item"
         type="button"
-        className="flex h-8 w-full items-center justify-between rounded-lg border border-input bg-transparent px-2.5 text-left text-sm"
+        variant="outline"
+        className="h-8 w-full justify-between"
         onClick={() => {
           setIsOpen((open) => !open);
           setSearch("");
@@ -78,17 +82,17 @@ export function PlantPicker({ onAddPlant }: PlantPickerProps) {
         <span className={cn("flex items-center gap-2 text-muted-foreground")}>
           <span>Pflanze hinzufügen</span>
         </span>
-        <span className="text-muted-foreground">⌄</span>
-      </button>
+        <ChevronDown className="text-muted-foreground" />
+      </Button>
       {isOpen ? (
         <div className="absolute top-full left-0 z-20 mt-2 w-full min-w-[280px] rounded-lg border bg-popover p-2 shadow-md ring-1 ring-foreground/10">
-          <input
+          <Input
             autoFocus
             type="text"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Pflanzen suchen"
-            className="mb-2 h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:border-ring"
+            className="mb-2 h-8 bg-background px-2 text-sm"
           />
           <div className="max-h-72 space-y-2 overflow-y-auto">
             {(Object.keys(CATEGORY_LABELS) as Array<keyof typeof CATEGORY_LABELS>).map((category) => (
@@ -99,10 +103,11 @@ export function PlantPicker({ onAddPlant }: PlantPickerProps) {
                 <div className="space-y-1">
                   {groupedItems[category].length > 0 ? (
                     groupedItems[category].map((item) => (
-                      <button
+                      <Button
                         key={item.id}
                         type="button"
-                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                        variant="ghost"
+                        className="h-auto w-full justify-start px-2 py-1.5 text-left text-sm"
                         onClick={() => {
                           onAddPlant(item.id);
                           setIsOpen(false);
@@ -111,7 +116,7 @@ export function PlantPicker({ onAddPlant }: PlantPickerProps) {
                       >
                         <PlantLegendMarker item={item} />
                         <span>{item.name}</span>
-                      </button>
+                      </Button>
                     ))
                   ) : (
                     <div className="px-2 py-1 text-sm text-muted-foreground">

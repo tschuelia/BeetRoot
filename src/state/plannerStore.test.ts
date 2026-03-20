@@ -203,4 +203,45 @@ describe("plannerStore undo/redo", () => {
       yCm: 60,
     });
   });
+
+  it("counts an overlapping plant as placed when its center is inside the bed bounds", () => {
+    usePlannerStore.setState({
+      projects: [
+        buildProject({
+          isSetupComplete: true,
+          beds: [
+            {
+              id: "bed-1",
+              name: "Kleines Beet",
+              xCm: 20,
+              yCm: 20,
+              widthCm: 20,
+              depthCm: 20,
+              plants: [
+                {
+                  id: "plant-1",
+                  catalogItemId: "tomato",
+                  xCm: 30,
+                  yCm: 30,
+                },
+              ],
+            },
+          ],
+        }),
+      ],
+      activeProjectId: "project-1",
+    });
+
+    const plantId = usePlannerStore.getState().addUnplacedPlant("strawberry", 30, 30);
+    const placed = usePlannerStore.getState().placeUnplacedPlant(plantId!, "bed-1", 30, 30);
+
+    expect(placed).toBe(true);
+    expect(usePlannerStore.getState().projects[0]?.unplacedPlants).toEqual([]);
+    expect(usePlannerStore.getState().projects[0]?.beds[0]?.plants).toHaveLength(2);
+    expect(usePlannerStore.getState().projects[0]?.beds[0]?.plants[1]).toMatchObject({
+      catalogItemId: "strawberry",
+      xCm: 30,
+      yCm: 30,
+    });
+  });
 });

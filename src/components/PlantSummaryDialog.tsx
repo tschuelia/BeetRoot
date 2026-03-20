@@ -27,7 +27,7 @@ export function PlantSummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="flex max-h-[calc(100vh-2rem)] max-w-xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>Pflanzenübersicht</DialogTitle>
           <DialogDescription>
@@ -35,7 +35,7 @@ export function PlantSummaryDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <div className="space-y-5 overflow-y-auto pr-1">
           {plantingPlanSummary.length > 0 ? (
             <>
               <section className="space-y-2">

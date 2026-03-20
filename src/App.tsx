@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Toaster, toast } from "sonner";
@@ -7,6 +7,7 @@ import {
   applyCatalogToStore,
   projectSnapshot,
   readLegacyProjects,
+  replaceProjectInStore,
   replaceStoreProjects,
 } from "@/app/projectStoreSync";
 import { useAppPathname } from "@/hooks/useAppPathname";
@@ -17,6 +18,14 @@ import { PlantSummaryDialog } from "./components/PlantSummaryDialog";
 import { ProjectList } from "./components/ProjectList";
 import { api } from "./lib/api";
 import { getProjectPath, OVERVIEW_PATH, parseAppRoute } from "./lib/routing";
+import { exportProjectToPdf } from "./lib/pdfExport";
+import {
+  cloneImportedProject,
+  exportProjectsToJson,
+  getProjectExportFileName,
+  getProjectsExportFileName,
+  parseProjectsImport,
+} from "./lib/projectTransfer";
 import {
   selectActiveProject,
   selectCanRedo,
@@ -38,6 +47,7 @@ export default function App() {
   const openProject = usePlannerStore((state) => state.openProject);
   const duplicateProjectLocal = usePlannerStore((state) => state.duplicateProject);
   const deleteProjectLocal = usePlannerStore((state) => state.deleteProject);
+  const renameProject = usePlannerStore((state) => state.renameProject);
   const closeProject = usePlannerStore((state) => state.closeProject);
   const updateBalcony = usePlannerStore((state) => state.updateBalcony);
   const addBed = usePlannerStore((state) => state.addBed);
@@ -65,6 +75,7 @@ export default function App() {
 
   const [isPlantSummaryOpen, setIsPlantSummaryOpen] = useState(false);
   const lastToastedErrorRef = useRef<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const { pathname, navigate } = useAppPathname();
   const {
     appStatus,
@@ -282,13 +293,99 @@ export default function App() {
     navigate(OVERVIEW_PATH);
   };
 
+  const handleExportPdf = () => {
+    if (!activeProject) {
+      return;
+    }
+
+    const didOpen = exportProjectToPdf(activeProject);
+    if (!didOpen) {
+      toast.error("PDF-Export fehlgeschlagen", {
+        description: "Das Exportfenster konnte nicht geöffnet werden. Bitte Pop-ups erlauben.",
+      });
+    }
+  };
+
+  const handleExportProject = () => {
+    if (!activeProject) {
+      return;
+    }
+
+    const didExport = exportProjectsToJson([activeProject], getProjectExportFileName(activeProject));
+    if (!didExport) {
+      toast.error("Export fehlgeschlagen", {
+        description: "Die Projektdatei konnte nicht erzeugt werden.",
+      });
+    }
+  };
+
+  const handleExportAllProjects = () => {
+    if (projects.length === 0) {
+      return;
+    }
+
+    const didExport = exportProjectsToJson(projects, getProjectsExportFileName());
+    if (!didExport) {
+      toast.error("Export fehlgeschlagen", {
+        description: "Die Projektdatei konnte nicht erzeugt werden.",
+      });
+    }
+  };
+
+  const handleImportProjects = () => {
+    importInputRef.current?.click();
+  };
+
+  const handleImportProjectsFromFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    setSaveStatus("saving");
+
+    try {
+      const importedProjects = parseProjectsImport(await file.text());
+
+      for (const project of importedProjects) {
+        const importedCopy = cloneImportedProject(project);
+        const savedProject = await api.createProject(importedCopy);
+        replaceProjectInStore(savedProject);
+        syncedSnapshotsRef.current[savedProject.id] = projectSnapshot(savedProject);
+      }
+
+      setImportableProjects([]);
+      setSaveStatus("saved");
+      toast.success("Projekte importiert", {
+        description: `${importedProjects.length} Projekt(e) wurden importiert.`,
+      });
+    } catch (error) {
+      setSaveStatus("error");
+      toast.error("Import fehlgeschlagen", {
+        description:
+          error instanceof Error ? error.message : "Die Projektdatei konnte nicht importiert werden.",
+      });
+    }
+  };
+
   if (appStatus === "booting") {
     return (
       <main className="flex min-h-screen flex-col">
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json,.beetroot.json"
+          className="hidden"
+          aria-label="Projektdatei importieren"
+          onChange={(event) => void handleImportProjectsFromFile(event)}
+        />
         <AppHeader
           activeProject={null}
           onHomeClick={handleCloseProject}
           onCompleteSetup={completeSetup}
+          onRenameProject={() => {}}
           onReopenSetup={reopenSetup}
           saveStatus={saveStatus}
         />
@@ -307,10 +404,19 @@ export default function App() {
   if (!activeProject) {
     return (
       <main className="flex min-h-screen flex-col">
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json,.beetroot.json"
+          className="hidden"
+          aria-label="Projektdatei importieren"
+          onChange={(event) => void handleImportProjectsFromFile(event)}
+        />
         <AppHeader
           activeProject={null}
           onHomeClick={handleCloseProject}
           onCompleteSetup={completeSetup}
+          onRenameProject={() => {}}
           onReopenSetup={reopenSetup}
           saveStatus={saveStatus}
         />
@@ -322,6 +428,17 @@ export default function App() {
               </Button>
             ) : null}
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" type="button" onClick={handleImportProjects}>
+                Importieren
+              </Button>
+              <Button
+                variant="outline"
+                type="button"
+                onClick={handleExportAllProjects}
+                disabled={projects.length === 0}
+              >
+                Alles exportieren
+              </Button>
               <Button type="button" onClick={() => void handleCreateProject()}>
                 Hinzufügen
               </Button>
@@ -345,6 +462,7 @@ export default function App() {
         activeProject={activeProject}
         onHomeClick={handleCloseProject}
         onCompleteSetup={completeSetup}
+        onRenameProject={(name) => renameProject(activeProject.id, name)}
         onReopenSetup={reopenSetup}
         saveStatus={saveStatus}
       />
@@ -370,6 +488,8 @@ export default function App() {
           onCommitHistoryTransaction={commitHistoryTransaction}
           onCompleteSetup={completeSetup}
           onOpenPlantSummary={() => setIsPlantSummaryOpen(true)}
+          onExportPdf={handleExportPdf}
+          onExportProject={handleExportProject}
           onUndo={undo}
           onRedo={redo}
           canUndo={canUndo}

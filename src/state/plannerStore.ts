@@ -408,10 +408,6 @@ export const usePlannerStore = create<PlannerState>()(
           bed.plants,
           getPlantRadiusCm,
         );
-        if (!resolvedPlacement) {
-          set({ errorMessage: "In diesem Beet ist kein Platz für eine weitere Pflanze." });
-          return false;
-        }
 
         set((currentState) => ({
           ...updateActiveProjectState(
@@ -427,7 +423,7 @@ export const usePlannerStore = create<PlannerState>()(
                         ...entry.plants,
                         {
                           ...plant,
-                          ...resolvedPlacement,
+                          ...(resolvedPlacement ?? placement),
                         },
                       ],
                     }

@@ -53,13 +53,14 @@ function ProjectRow({ project, onOpen, onDuplicate, onDelete }: ProjectRowProps)
     <li>
       <Card>
         <CardHeader className="pb-0">
-          <button
+          <Button
             type="button"
-            className="-mx-2 rounded-md px-2 py-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            variant="ghost"
+            className="-mx-2 h-auto justify-start px-2 py-1 text-left"
             onClick={() => onOpen(project.id)}
           >
             <CardTitle>{getProjectDisplayName(project)}</CardTitle>
-          </button>
+          </Button>
         </CardHeader>
         <CardContent className="flex h-full flex-col gap-4 p-5">
           <div className="grid gap-2">

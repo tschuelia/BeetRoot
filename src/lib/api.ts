@@ -2,6 +2,29 @@ import type { PlantCatalogItem, Project } from "../types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000";
 
+const normalizeInteger = (value: number) => Math.round(value);
+
+const normalizeProjectPayload = (project: Project): Project => ({
+  ...project,
+  balcony: {
+    widthCm: normalizeInteger(project.balcony.widthCm),
+    depthCm: normalizeInteger(project.balcony.depthCm),
+  },
+  beds: project.beds.map((bed) => ({
+    ...bed,
+    xCm: normalizeInteger(bed.xCm),
+    yCm: normalizeInteger(bed.yCm),
+    widthCm: normalizeInteger(bed.widthCm),
+    depthCm: normalizeInteger(bed.depthCm),
+  })),
+  openings: project.openings.map((opening) => ({
+    ...opening,
+    offsetCm: normalizeInteger(opening.offsetCm),
+    widthCm: normalizeInteger(opening.widthCm),
+    clearanceDepthCm: normalizeInteger(opening.clearanceDepthCm),
+  })),
+});
+
 export class ApiError extends Error {
   status: number;
 
@@ -52,12 +75,12 @@ export const api = {
   createProject: (project: Project) =>
     request<Project>("/projects", {
       method: "POST",
-      body: JSON.stringify(project),
+      body: JSON.stringify(normalizeProjectPayload(project)),
     }),
   updateProject: (project: Project) =>
     request<Project>(`/projects/${project.id}`, {
       method: "PUT",
-      body: JSON.stringify(project),
+      body: JSON.stringify(normalizeProjectPayload(project)),
     }),
   deleteProject: (projectId: string) =>
     request<void>(`/projects/${projectId}`, {

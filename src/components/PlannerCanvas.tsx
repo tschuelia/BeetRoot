@@ -4,6 +4,8 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import type { ReactNode } from "react";
 import { PlannerContextMenu } from "@/components/planner/PlannerContextMenu";
 import { PlannerToolbar } from "@/components/planner/PlannerToolbar";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { PlannerContextMenuState } from "@/components/planner/types";
 import { PlantSvgMarker } from "./PlantMarker";
 import { getBedPartnerConflicts, getBedPartnerMatches } from "../data/catalog";
@@ -46,6 +48,8 @@ interface PlannerCanvasProps {
   onCommitHistoryTransaction: () => void;
   onCompleteSetup: () => void;
   onOpenPlantSummary: () => void;
+  onExportPdf: () => void;
+  onExportProject: () => void;
   onUndo: () => void;
   onRedo: () => void;
   canUndo: boolean;
@@ -145,6 +149,8 @@ export function PlannerCanvas({
   onCommitHistoryTransaction,
   onCompleteSetup,
   onOpenPlantSummary,
+  onExportPdf,
+  onExportProject,
   onUndo,
   onRedo,
   canUndo,
@@ -601,6 +607,8 @@ export function PlannerCanvas({
           onRedo={onRedo}
           onCompleteSetup={onCompleteSetup}
           onOpenPlantSummary={onOpenPlantSummary}
+          onExportPdf={onExportPdf}
+          onExportProject={onExportProject}
           onAddPlant={(catalogItemId) => {
             addUnplacedPlant(catalogItemId);
           }}
@@ -656,8 +664,8 @@ export function PlannerCanvas({
                   >
                     <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm">
                       <span>W</span>
-                      <input
-                        className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                      <Input
+                        className="h-6 w-16 bg-background px-2 text-xs"
                         type="text"
                         inputMode="numeric"
                         value={project.balcony.widthCm}
@@ -682,8 +690,8 @@ export function PlannerCanvas({
                   >
                     <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
                       <span>H</span>
-                      <input
-                        className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                      <Input
+                        className="h-6 w-14 bg-background px-1 text-xs [writing-mode:horizontal-tb]"
                         type="text"
                         inputMode="numeric"
                         value={project.balcony.depthCm}
@@ -774,11 +782,13 @@ export function PlannerCanvas({
                     width={36}
                     height={36}
                   >
-                    <button
+                    <Button
                       type="button"
                       title="Balkonkasten hinzufügen"
                       aria-label="Balkonkasten hinzufügen"
-                      className="flex h-9 w-9 items-center justify-center rounded-full border bg-background/95 text-foreground shadow-sm transition hover:bg-accent"
+                      variant="outline"
+                      size="icon-lg"
+                      className="rounded-full bg-background/95 shadow-sm"
                       onPointerDown={(event) => {
                         event.stopPropagation();
                       }}
@@ -808,7 +818,7 @@ export function PlannerCanvas({
                       }}
                     >
                       <Flower2 className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </foreignObject>
                 ))}
               </>
@@ -920,8 +930,8 @@ export function PlannerCanvas({
                         >
                           <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm">
                             <span>W</span>
-                            <input
-                              className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                            <Input
+                              className="h-6 w-16 bg-background px-2 text-xs"
                               type="text"
                               inputMode="numeric"
                               value={opening.widthCm}
@@ -950,8 +960,8 @@ export function PlannerCanvas({
                         >
                           <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
                             <span>W</span>
-                            <input
-                              className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                            <Input
+                              className="h-6 w-14 bg-background px-1 text-xs [writing-mode:horizontal-tb]"
                               type="text"
                               inputMode="numeric"
                               value={opening.widthCm}
@@ -1506,8 +1516,8 @@ export function PlannerCanvas({
                           >
                             <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
                               <span>L</span>
-                              <input
-                                className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                              <Input
+                                className="h-6 w-16 bg-background px-2 text-xs"
                                 type="text"
                                 inputMode="numeric"
                                 value={bed.widthCm}
@@ -1534,8 +1544,8 @@ export function PlannerCanvas({
                           >
                             <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
                               <span>L</span>
-                              <input
-                                className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                              <Input
+                                className="h-6 w-14 bg-background px-1 text-xs [writing-mode:horizontal-tb]"
                                 type="text"
                                 inputMode="numeric"
                                 value={bed.depthCm}
@@ -1564,8 +1574,8 @@ export function PlannerCanvas({
                           >
                             <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
                               <span>W</span>
-                              <input
-                                className="h-6 w-16 rounded border bg-background px-2 text-xs text-foreground"
+                              <Input
+                                className="h-6 w-16 bg-background px-2 text-xs"
                                 type="text"
                                 inputMode="numeric"
                                 value={bed.widthCm}
@@ -1590,8 +1600,8 @@ export function PlannerCanvas({
                           >
                             <label className="flex items-center gap-1 rounded-md border bg-background/95 p-1 text-[11px] text-muted-foreground shadow-sm [writing-mode:vertical-rl]">
                               <span>H</span>
-                              <input
-                                className="h-6 w-14 rounded border bg-background px-1 text-xs text-foreground [writing-mode:horizontal-tb]"
+                              <Input
+                                className="h-6 w-14 bg-background px-1 text-xs [writing-mode:horizontal-tb]"
                                 type="text"
                                 inputMode="numeric"
                                 value={bed.depthCm}
@@ -1700,9 +1710,11 @@ export function PlannerCanvas({
                     width={36}
                     height={36}
                   >
-                    <button
+                    <Button
                       type="button"
-                      className="flex h-9 w-9 items-center justify-center rounded-full border bg-background/95 text-foreground shadow-sm transition hover:bg-accent"
+                      variant="outline"
+                      size="icon-lg"
+                      className="rounded-full bg-background/95 shadow-sm"
                       onPointerDown={(event) => {
                         event.stopPropagation();
                       }}
@@ -1712,7 +1724,7 @@ export function PlannerCanvas({
                       }}
                     >
                       <DoorOpen className="h-4 w-4" />
-                    </button>
+                    </Button>
                   </foreignObject>
                 ))
               : null}
